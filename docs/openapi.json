@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FACEIT Progress API",
-    "description": "Backend сервиса аналитики игроков FACEIT в CS2. Аутентификация - JWT Bearer; ошибки - application/problem+json (RFC 9457).",
-    "version": "0.1.0"
+    "description": "Backend сервиса аналитики игроков FACEIT в CS2 Аутентификация - JWT Bearer; ошибки - application/problem+json (RFC 9457)",
+    "version": "0.2.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -146,6 +146,37 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Выход: отзывает текущий токен",
+        "description": "После выхода тот же токен получает 401, даже если срок его жизни не истёк.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/users/me": {
@@ -940,6 +971,275 @@
         }
       }
     },
+    "/api/v1/players/{player_id}/compare": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Сравнить последние 20 матчей с предыдущими 20",
+        "description": "Группы не пересекаются; фильтр карты применяется до разбиения. Если подходящих матчей меньше 40, status=insufficient_data и указано, сколько есть.",
+        "operationId": "compare_samples_api_v1_players__player_id__compare_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Player Id"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{2,32}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Map"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации или недостаточно данных",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/players/{player_id}/maps": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Результаты по картам с размером выборки",
+        "operationId": "map_stats_api_v1_players__player_id__maps_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Player Id"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Включительно, ISO 8601 с поясом",
+              "title": "Date From"
+            },
+            "description": "Включительно, ISO 8601 с поясом"
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Включительно, ISO 8601 с поясом",
+              "title": "Date To"
+            },
+            "description": "Включительно, ISO 8601 с поясом"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации или недостаточно данных",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/players/{player_id}/insights": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Сводка и рекомендации по правилам A01–A03",
+        "description": "Не более трёх наблюдений в порядке A01, A02, A03. Каждое содержит значения, период, размер выборки, ограничение вывода, действие и исходные матчи.",
+        "operationId": "player_insights_api_v1_players__player_id__insights_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Player Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/goals": {
       "get": {
         "tags": [
@@ -1407,6 +1707,115 @@
   },
   "components": {
     "schemas": {
+      "CompareOut": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "formula_version": {
+            "type": "string",
+            "title": "Formula Version"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "insufficient_data"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "required": {
+            "type": "integer",
+            "title": "Required",
+            "description": "Нужно матчей для сравнения (2 × 20)"
+          },
+          "available": {
+            "type": "integer",
+            "title": "Available",
+            "description": "Подходящих матчей в загруженной истории"
+          },
+          "recent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последние 20 матчей"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Предыдущие 20 матчей"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "formula_version",
+          "map",
+          "status",
+          "message",
+          "required",
+          "available",
+          "recent",
+          "previous",
+          "win_rate",
+          "kd"
+        ],
+        "title": "CompareOut"
+      },
       "CoverageOut": {
         "properties": {
           "history_complete": {
@@ -1741,7 +2150,7 @@
               }
             ],
             "title": "Change",
-            "description": "Для win_rate - в процентных пунктах, для kd - числом"
+            "description": "Для win_rate — в процентных пунктах, для kd — числом"
           },
           "change_unit": {
             "type": "string",
@@ -1817,6 +2226,47 @@
         "type": "object",
         "title": "GoalUpdate"
       },
+      "GroupOut": {
+        "properties": {
+          "matches_count": {
+            "type": "integer",
+            "title": "Matches Count"
+          },
+          "period_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period From"
+          },
+          "period_to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period To"
+          },
+          "win_rate": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "kd": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "match_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Match Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "matches_count",
+          "period_from",
+          "period_to",
+          "win_rate",
+          "kd",
+          "match_ids"
+        ],
+        "title": "GroupOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1829,6 +2279,193 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InsightOut": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "enum": [
+              "A01",
+              "A02",
+              "A03"
+            ],
+            "title": "Rule Id"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "win_rate",
+              "kd"
+            ],
+            "title": "Metric"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "Наблюдение со значениями"
+          },
+          "limitation": {
+            "type": "string",
+            "title": "Limitation",
+            "description": "Ограничение вывода"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "Действие для самостоятельной работы"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "Значение в предыдущей группе; null для A03"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "pp",
+              "ratio"
+            ],
+            "title": "Unit"
+          },
+          "period_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period From"
+          },
+          "period_to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period To"
+          },
+          "sample_size": {
+            "type": "integer",
+            "title": "Sample Size"
+          },
+          "review_match_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Review Match Ids",
+            "description": "Матчи, с которых начать разбор"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchBrief"
+            },
+            "type": "array",
+            "title": "Evidence",
+            "description": "Исходные матчи основания"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule_id",
+          "metric",
+          "map",
+          "title",
+          "limitation",
+          "action",
+          "before",
+          "after",
+          "change",
+          "unit",
+          "period_from",
+          "period_to",
+          "sample_size",
+          "review_match_ids",
+          "evidence"
+        ],
+        "title": "InsightOut"
+      },
+      "InsightsOut": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "rules_version": {
+            "type": "string",
+            "title": "Rules Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "no_signals",
+              "insufficient_data"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InsightOut"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "rules_version",
+          "status",
+          "message",
+          "items"
+        ],
+        "title": "InsightsOut"
       },
       "LoginRequest": {
         "properties": {
@@ -1850,6 +2487,142 @@
           "password"
         ],
         "title": "LoginRequest"
+      },
+      "MapStatsOut": {
+        "properties": {
+          "map": {
+            "type": "string",
+            "title": "Map"
+          },
+          "matches": {
+            "type": "integer",
+            "title": "Matches"
+          },
+          "win_rate": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "kd": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "enough_data": {
+            "type": "boolean",
+            "title": "Enough Data",
+            "description": "Матчей с известным результатом не меньше порога"
+          }
+        },
+        "type": "object",
+        "required": [
+          "map",
+          "matches",
+          "win_rate",
+          "kd",
+          "enough_data"
+        ],
+        "title": "MapStatsOut"
+      },
+      "MapsOut": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "matches_total": {
+            "type": "integer",
+            "title": "Matches Total"
+          },
+          "min_matches": {
+            "type": "integer",
+            "title": "Min Matches"
+          },
+          "unknown_map_matches": {
+            "type": "integer",
+            "title": "Unknown Map Matches",
+            "description": "Матчи без карты в разбивку не входят"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MapStatsOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "matches_total",
+          "min_matches",
+          "unknown_map_matches",
+          "items"
+        ],
+        "title": "MapsOut"
+      },
+      "MatchBrief": {
+        "properties": {
+          "faceit_match_id": {
+            "type": "string",
+            "title": "Faceit Match Id"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "won": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Won"
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kills"
+          },
+          "deaths": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deaths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "faceit_match_id",
+          "finished_at",
+          "map",
+          "won",
+          "kills",
+          "deaths"
+        ],
+        "title": "MatchBrief"
       },
       "MatchOut": {
         "properties": {
@@ -1887,7 +2660,7 @@
               }
             ],
             "title": "Won",
-            "description": "null - результат неизвестен"
+            "description": "null — результат неизвестен"
           },
           "kills": {
             "anyOf": [
@@ -1965,6 +2738,42 @@
         ],
         "title": "MatchPage"
       },
+      "MetricChange": {
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change",
+            "description": "win_rate - в процентных пунктах, kd - числом"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "pp",
+              "ratio"
+            ],
+            "title": "Unit"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete",
+            "description": "Метрика известна во всех 20 матчах каждой группы; иначе значения показаны с фактическим покрытием, но вывод о динамике не делается"
+          }
+        },
+        "type": "object",
+        "required": [
+          "change",
+          "unit",
+          "complete"
+        ],
+        "title": "MetricChange"
+      },
       "MetricValue": {
         "properties": {
           "value": {
@@ -1977,7 +2786,7 @@
               }
             ],
             "title": "Value",
-            "description": "Округлено до 2 знаков; null - не определено"
+            "description": "Округлено до 2 знаков; null — не определено"
           },
           "numerator": {
             "type": "integer",
@@ -2266,7 +3075,7 @@
           "instance"
         ],
         "title": "ProblemDetail",
-        "description": "Тело ошибки по RFC 9457."
+        "description": "Тело ошибки по RFC 9457"
       },
       "RegisterRequest": {
         "properties": {
