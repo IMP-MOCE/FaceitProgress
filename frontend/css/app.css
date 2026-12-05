@@ -656,6 +656,151 @@ textarea::placeholder {
   font-weight: 600;
 }
 
+/* --- Демки и 2D-радар ----------------------------------------------------- */
+
+.radar-toolbar {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+
+.radar-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.radar-subbar[hidden],
+.replay-bar[hidden] {
+  display: none;
+}
+
+.checkbox--compact {
+  margin-top: 0;
+  padding: 4px 12px;
+}
+
+.radar-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.radar-viewbar select {
+  width: auto;
+}
+
+.radar-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.radar-zoom__val {
+  min-width: 44px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-hint {
+  font-size: 0.82rem;
+  margin-left: auto;
+}
+
+.radar-stage {
+  display: flex;
+  justify-content: center;
+  background: #0b0e14;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+
+.radar-canvas {
+  width: 100%;
+  max-width: 700px;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+  user-select: none;
+}
+
+.radar-canvas.is-zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+
+.radar-canvas.is-grabbing {
+  cursor: grabbing;
+}
+
+.replay-bar {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.replay-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-bar__row select {
+  width: auto;
+}
+
+.replay-scrubber {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.replay-time {
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+.killfeed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.episode-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.episode-card {
+  display: grid;
+  gap: 8px;
+  border-left: 4px solid var(--border);
+}
+
+.episode-card--highlight {
+  border-left-color: var(--ok);
+}
+
+.episode-card--mistake {
+  border-left-color: var(--warn);
+}
+
 .hint summary {
   display: inline-flex;
   align-items: center;

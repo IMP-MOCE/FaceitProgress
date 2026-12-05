@@ -75,13 +75,13 @@ function buildUrl(path, query) {
   return `${BASE}${path}${qs ? `?${qs}` : ""}`;
 }
 
-async function request(method, path, { body, query, auth = true, signal } = {}) {
+async function request(method, path, { body, formData, query, auth = true, signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth && session.token) headers.Authorization = `Bearer ${session.token}`;
 
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => timeout.abort(), timeoutMs);
   const abortFromCaller = () => timeout.abort();
   signal?.addEventListener("abort", abortFromCaller, { once: true });
 
@@ -90,7 +90,7 @@ async function request(method, path, { body, query, auth = true, signal } = {}) 
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: formData !== undefined ? formData : body === undefined ? undefined : JSON.stringify(body),
       signal: timeout.signal,
     });
   } catch (error) {
@@ -98,8 +98,8 @@ async function request(method, path, { body, query, auth = true, signal } = {}) 
     if (timeout.signal.aborted) {
       throw new ApiError(0, {
         type: "/problems/timeout",
-        title: "Сервер не ответил за 30 секунд",
-        detail: "Источник данных отвечает медленно. Повторите запрос",
+        title: `Сервер не ответил за ${Math.round(timeoutMs / 1000)} секунд`,
+        detail: "Источник данных или разбор демки отвечает слишком долго. Повторите запрос",
       });
     }
     throw new ApiError(0, {
@@ -161,5 +161,18 @@ export const api = {
     update: (id, body) => request("PATCH", `/goals/${id}`, { body }),
     remove: (id) => request("DELETE", `/goals/${id}`),
     progress: (id, signal) => get(`/goals/${id}/progress`, null, signal),
+  },
+
+  demos: {
+    list: (query, signal) => get("/demos", query, signal),
+    upload: (file) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return request("POST", "/demos", { formData, timeoutMs: 180_000 });
+    },
+    createSample: () => request("POST", "/demos/sample"),
+    get: (id, signal) => get(`/demos/${id}`, null, signal),
+    round: (id, roundNum, signal) => get(`/demos/${id}/rounds/${roundNum}`, null, signal),
+    remove: (id) => request("DELETE", `/demos/${id}`),
   },
 };
