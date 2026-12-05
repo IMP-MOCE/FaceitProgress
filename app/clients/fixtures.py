@@ -53,6 +53,14 @@ SPECS: dict[str, _Spec] = {
     # Профиль без матчей CS2 (S01, критерий 5)
     "no_cs2_player": _Spec(match_count=0, win_chance=0.0, elo=None),
 }
+# Детерминированные SteamID64 для тестовых профилей (demo_player = IMP-MOCE в sample-демке)
+FIXTURE_STEAM_IDS: dict[str, str] = {
+    "demo_player": "76561199545051966",
+    "patchy_player": "76561198386265483",
+    "newbie_player": "76561198000000101",
+    "no_cs2_player": "76561198000000102",
+}
+_STEAM_TO_NICK: dict[str, str] = {sid: nick for nick, sid in FIXTURE_STEAM_IDS.items()}
 # Ник, на котором демонстрируется недоступность источника (S01, критерий 4)
 UNAVAILABLE_NICKNAME = "source_down"
 
@@ -218,7 +226,14 @@ class FixtureFaceitClient:
             faceit_url=f"https://www.faceit.com/en/players/{key}",
             elo=spec.elo,
             skill_level=None if spec.elo is None else min(10, max(1, spec.elo // 200)),
+            steam_id_64=FIXTURE_STEAM_IDS.get(key),
         )
+
+    def find_player_by_steam_id(self, steam_id_64: str) -> FaceitPlayer:
+        nick = _STEAM_TO_NICK.get(steam_id_64.strip())
+        if nick is None:
+            raise FaceitPlayerNotFoundError(steam_id_64)
+        return self.find_player(nick)
 
     def get_player(self, faceit_id: str) -> FaceitPlayer:
         return self.find_player(faceit_id.removeprefix("demo-"))

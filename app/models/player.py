@@ -26,6 +26,7 @@ class Player(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     faceit_id: Mapped[str] = mapped_column(String(64))
+    steam_id_64: Mapped[str | None] = mapped_column(String(32), index=True)
     nickname: Mapped[str] = mapped_column(String(64))
     country: Mapped[str | None] = mapped_column(String(8))
     faceit_url: Mapped[str | None] = mapped_column(String(255))

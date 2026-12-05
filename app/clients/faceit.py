@@ -27,6 +27,7 @@ class FaceitPlayer:
     faceit_url: str | None
     elo: int | None
     skill_level: int | None
+    steam_id_64: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,8 @@ class FaceitUnavailableError(Exception):
 
 class FaceitClient(Protocol):
     def find_player(self, nickname: str) -> FaceitPlayer: ...
+
+    def find_player_by_steam_id(self, steam_id_64: str) -> FaceitPlayer: ...
 
     def get_player(self, faceit_id: str) -> FaceitPlayer: ...
 
@@ -141,6 +144,8 @@ def _normalize_map_label(label: str | None) -> str | None:
 def parse_player(data: dict[str, Any]) -> FaceitPlayer:
     cs2 = (data.get("games") or {}).get(GAME_ID) or {}
     url = data.get("faceit_url")
+    raw_steam = data.get("steam_id_64") or cs2.get("game_player_id")
+    steam_id_64 = str(raw_steam).strip() if raw_steam not in (None, "") else None
     return FaceitPlayer(
         faceit_id=str(data["player_id"]),
         nickname=str(data["nickname"]),
@@ -148,6 +153,7 @@ def parse_player(data: dict[str, Any]) -> FaceitPlayer:
         faceit_url=url.replace("{lang}", "en") if isinstance(url, str) else None,
         elo=_to_int(cs2.get("faceit_elo")),
         skill_level=_to_int(cs2.get("skill_level")),
+        steam_id_64=steam_id_64,
     )
 
 
@@ -267,6 +273,9 @@ class HttpFaceitClient:
 
     def find_player(self, nickname: str) -> FaceitPlayer:
         return parse_player(self._get("/players", {"nickname": nickname}))
+
+    def find_player_by_steam_id(self, steam_id_64: str) -> FaceitPlayer:
+        return parse_player(self._get("/players", {"game": GAME_ID, "game_player_id": steam_id_64}))
 
     def get_player(self, faceit_id: str) -> FaceitPlayer:
         # По id, а не по нику: ник на FACEIT можно сменить

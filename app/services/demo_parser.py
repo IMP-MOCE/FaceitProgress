@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import math
 import shutil
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -23,7 +24,15 @@ import zstandard as zstd
 from demoparser2 import DemoParser
 
 from app.core.errors import InvalidInput
-from app.services.map_meta import is_lower_level, radar_meta_dict, world_to_radar
+from app.services.map_meta import (
+    classify_macro_zone,
+    format_place_name,
+    is_lower_level,
+    is_spawn_place,
+    nearest_callout_name,
+    radar_meta_dict,
+    world_to_radar,
+)
 
 logger = logging.getLogger("app.demo_parser")
 
@@ -92,7 +101,98 @@ class ParsedDemo:
     score_ct: int
     score_t: int
     duration_seconds: int
+    match_fingerprint: str
     analysis: dict[str, Any]
+
+
+def compute_match_fingerprint(
+    map_name: str, total_rounds: int, players: list[dict[str, Any]]
+) -> str:
+    """Устойчивый отпечаток матча для дедупликации одинаковых демок (.dem и .dem.zst)."""
+    core = "|".join(
+        f"{p.get('steamid', '')}:{p.get('kills', 0)}:{p.get('deaths', 0)}"
+        for p in sorted(players, key=lambda x: str(x.get("steamid", "")))
+        if p.get("steamid")
+    )
+    raw = f"{(map_name or 'unknown').lower()}|{total_rounds}|{core}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _empty_positions() -> dict[str, Any]:
+    return {
+        "ct_rounds": 0,
+        "t_rounds": 0,
+        "ct_zones": {},
+        "t_zones": {},
+        "ct_places": {},
+        "t_places": {},
+    }
+
+
+def _summarize_round_positions(
+    map_name: str,
+    player_count: int,
+    samples_by_round: dict[int, dict[int, list[tuple[int, float, float, str]]]],
+) -> list[dict[str, Any]]:
+    """Считает привычные CT-позиции и T-направления по сэмплам (team, u, v, place) в раундах."""
+    result = [_empty_positions() for _ in range(player_count)]
+    for per_player in samples_by_round.values():
+        for p_idx, samples in per_player.items():
+            if not (0 <= p_idx < player_count) or not samples:
+                continue
+            teams = Counter(s[0] for s in samples if s[0] in (2, 3))
+            if not teams:
+                continue
+            team = teams.most_common(1)[0][0]
+            team_samples = [s for s in samples if s[0] == team]
+            non_spawn = [s for s in team_samples if s[3] and not is_spawn_place(s[3])]
+            chosen = non_spawn if non_spawn else team_samples
+
+            zones = Counter(classify_macro_zone(map_name, s[3], s[1], s[2]) for s in chosen)
+            places: Counter[str] = Counter()
+            for _, u, v, raw_place in chosen:
+                label = (
+                    format_place_name(raw_place)
+                    if (raw_place and not is_spawn_place(raw_place))
+                    else (nearest_callout_name(map_name, u, v, include_spawns=False) or "")
+                )
+                if label:
+                    places[label] += 1
+
+            bucket = result[p_idx]
+            side = "ct" if team == 3 else "t"
+            bucket[f"{side}_rounds"] += 1
+            if zones:
+                top_zone = zones.most_common(1)[0][0]
+                zmap: dict[str, int] = bucket[f"{side}_zones"]
+                zmap[top_zone] = zmap.get(top_zone, 0) + 1
+            if places:
+                top_place = places.most_common(1)[0][0]
+                pmap: dict[str, int] = bucket[f"{side}_places"]
+                pmap[top_place] = pmap.get(top_place, 0) + 1
+    return result
+
+
+def infer_positions_from_frames(
+    map_name: str, players: list[dict[str, Any]], rounds: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Восстанавливает CT/T-позиции из сохранённых кадров 2D-реплея (для бэкфила старых демок)."""
+    samples_by_round: dict[int, dict[int, list[tuple[int, float, float, str]]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for rnd in rounds:
+        rnum = int(rnd.get("round_num") or 0)
+        for frame in rnd.get("frames") or []:
+            t_s = float(frame.get("t") or 0.0)
+            for row in frame.get("p") or []:
+                if len(row) < 6:
+                    continue
+                p_idx, u, v, _yaw, hp, team = row[:6]
+                if int(hp) <= 0 or team not in (2, 3):
+                    continue
+                if (team == 3 and 10.0 <= t_s <= 28.0) or (team == 2 and 8.0 <= t_s <= 26.0):
+                    samples_by_round[rnum][int(p_idx)].append((int(team), float(u), float(v), ""))
+    return _summarize_round_positions(map_name, len(players), samples_by_round)
 
 
 def _clean_float(val: Any) -> float | None:
@@ -548,6 +648,7 @@ def _analyze_dem_path(dem_path: Path) -> ParsedDemo:
     inferno_expires = _safe_event(parser, "inferno_expire")
     flash_detonates = _safe_event(parser, "flashbang_detonate")
     he_detonates = _safe_event(parser, "hegrenade_detonate")
+    bomb_plants = _safe_event(parser, "bomb_planted")
     starts = _safe_event(parser, "round_start")
     freezes = _safe_event(parser, "round_freeze_end")
     ends = _safe_event(parser, "round_end")
@@ -985,49 +1086,92 @@ def _analyze_dem_path(dem_path: Path) -> ParsedDemo:
             [steamid_to_idx[vic_sid], t_start, round(min(duration, 6.0), 2)]
         )
 
+    plant_tick_by_round: dict[int, int] = {}
+    for ev in bomb_plants:
+        tick = _clean_int(ev.get("tick"))
+        if tick is None:
+            continue
+        rnd = _find_round(rounds, tick)
+        if rnd is not None and rnd["round_num"] not in plant_tick_by_round:
+            plant_tick_by_round[rnd["round_num"]] = tick
+
     sample_ticks: list[int] = []
+    tick_to_round_info: dict[int, tuple[int, float, int | None]] = {}
     for rnd in rounds:
+        rnum = rnd["round_num"]
+        plant_t = plant_tick_by_round.get(rnum)
         t = rnd["freeze_end_tick"]
         end_t = min(rnd["end_tick"], rnd["freeze_end_tick"] + 130 * tick_rate)
         while t <= end_t:
             sample_ticks.append(t)
+            tick_to_round_info[t] = (rnum, (t - rnd["freeze_end_tick"]) / tick_rate, plant_t)
             t += REPLAY_STEP_TICKS
 
     frames_by_tick: dict[int, list[list[Any]]] = defaultdict(list)
+    pos_samples_by_round: dict[int, dict[int, list[tuple[int, float, float, str]]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     if sample_ticks:
+        tdf = None
         try:
             tdf = parser.parse_ticks(
-                ["X", "Y", "Z", "yaw", "health", "is_alive", "team_num"], ticks=sample_ticks
+                ["X", "Y", "Z", "yaw", "health", "is_alive", "team_num", "last_place_name"],
+                ticks=sample_ticks,
             )
-            if tdf is not None and len(tdf) > 0:
-                for row in tdf.to_dict("records"):
-                    tick = _clean_int(row.get("tick"))
-                    sid = _clean_str(row.get("steamid"))
-                    if tick is None or sid not in steamid_to_idx:
-                        continue
-                    uv = world_to_radar(
-                        map_name, _clean_float(row.get("X")), _clean_float(row.get("Y"))
-                    )
-                    if uv is None:
-                        continue
-                    alive = bool(row.get("is_alive"))
-                    hp = max(0, _clean_int(row.get("health")) or 0) if alive else 0
-                    yaw = _clean_int(row.get("yaw")) or 0
-                    team_i = _clean_int(row.get("team_num")) or 0
-                    lvl = 1 if is_lower_level(map_name, _clean_float(row.get("Z"))) else 0
-                    frames_by_tick[tick].append(
-                        [
-                            steamid_to_idx[sid],
-                            round(uv[0], 3),
-                            round(uv[1], 3),
-                            yaw,
-                            hp,
-                            team_i,
-                            lvl,
-                        ]
-                    )
         except Exception as exc:
-            logger.debug("parse_ticks skipped: %s", exc)
+            logger.debug("parse_ticks with last_place_name failed, retrying without: %s", exc)
+            try:
+                tdf = parser.parse_ticks(
+                    ["X", "Y", "Z", "yaw", "health", "is_alive", "team_num"],
+                    ticks=sample_ticks,
+                )
+            except Exception as inner_exc:
+                logger.debug("parse_ticks skipped: %s", inner_exc)
+
+        if tdf is not None and len(tdf) > 0:
+            for row in tdf.to_dict("records"):
+                tick = _clean_int(row.get("tick"))
+                sid = _clean_str(row.get("steamid"))
+                if tick is None or sid not in steamid_to_idx:
+                    continue
+                uv = world_to_radar(
+                    map_name, _clean_float(row.get("X")), _clean_float(row.get("Y"))
+                )
+                if uv is None:
+                    continue
+                alive = bool(row.get("is_alive"))
+                hp = max(0, _clean_int(row.get("health")) or 0) if alive else 0
+                yaw = _clean_int(row.get("yaw")) or 0
+                team_i = _clean_int(row.get("team_num")) or 0
+                lvl = 1 if is_lower_level(map_name, _clean_float(row.get("Z"))) else 0
+                p_idx = steamid_to_idx[sid]
+                frames_by_tick[tick].append(
+                    [
+                        p_idx,
+                        round(uv[0], 3),
+                        round(uv[1], 3),
+                        yaw,
+                        hp,
+                        team_i,
+                        lvl,
+                    ]
+                )
+                # Собираем позиционирование до плента: CT-сетап (10–28 с) и T-направление (8–26 с)
+                rinfo = tick_to_round_info.get(tick)
+                if alive and hp > 0 and team_i in (2, 3) and rinfo is not None:
+                    rnum, t_sec, plant_t = rinfo
+                    if plant_t is not None and tick > plant_t:
+                        continue
+                    in_window = (team_i == 3 and 10.0 <= t_sec <= 28.0) or (
+                        team_i == 2 and 8.0 <= t_sec <= 26.0
+                    )
+                    if in_window:
+                        raw_place = _clean_str(row.get("last_place_name"))
+                        pos_samples_by_round[rnum][p_idx].append((team_i, uv[0], uv[1], raw_place))
+
+    pos_summaries = _summarize_round_positions(map_name, len(player_list), pos_samples_by_round)
+    for p, pos in zip(player_list, pos_summaries, strict=False):
+        p["positions"] = pos
 
     rounds_out: list[dict[str, Any]] = []
     for rnd in rounds:
@@ -1063,6 +1207,8 @@ def _analyze_dem_path(dem_path: Path) -> ParsedDemo:
 
     episodes.sort(key=lambda e: (e["round_num"], e["tick"]))
 
+    fingerprint = compute_match_fingerprint(map_name, total_rounds, player_list)
+
     return ParsedDemo(
         map_name=map_name,
         tick_rate=tick_rate,
@@ -1070,6 +1216,7 @@ def _analyze_dem_path(dem_path: Path) -> ParsedDemo:
         score_ct=score_ct,
         score_t=score_t,
         duration_seconds=duration_seconds,
+        match_fingerprint=fingerprint,
         analysis={
             "radar": radar_meta_dict(map_name),
             "players": player_list,
@@ -1996,6 +2143,99 @@ def build_sample_demo() -> ParsedDemo:
         ),
     ]
 
+    # Реалистичные CT/T позиции игроков на de_mirage для демо-разбора
+    sample_positions = [
+        # 0: IMP-MOCE (опорник A / коннектор, за T ходит Mid и A Ramp)
+        {
+            "ct_rounds": 12,
+            "t_rounds": 10,
+            "ct_zones": {"A": 7, "Mid": 4, "B": 1},
+            "t_zones": {"Mid": 5, "A": 4, "B": 1},
+            "ct_places": {"A Site": 5, "Connector": 4, "Stairs": 2, "B Site": 1},
+            "t_places": {"Mid": 5, "A Ramp": 3, "Palace": 1, "B Apps": 1},
+        },
+        # 1: CT B-anchor
+        {
+            "ct_rounds": 12,
+            "t_rounds": 10,
+            "ct_zones": {"B": 9, "Mid": 2, "A": 1},
+            "t_zones": {"B": 5, "Mid": 3, "A": 2},
+            "ct_places": {"B Site": 7, "B Apps": 2, "Window": 2, "A Site": 1},
+            "t_places": {"B Apps": 5, "Mid": 3, "Palace": 2},
+        },
+        # 2: CT Window/Mid
+        {
+            "ct_rounds": 12,
+            "t_rounds": 10,
+            "ct_zones": {"Mid": 9, "A": 2, "B": 1},
+            "t_zones": {"Mid": 6, "A": 3, "B": 1},
+            "ct_places": {"Window": 6, "Connector": 3, "A Site": 2, "B Site": 1},
+            "t_places": {"Mid": 6, "A Ramp": 3, "B Apps": 1},
+        },
+        # 3: CT Short/B
+        {
+            "ct_rounds": 12,
+            "t_rounds": 10,
+            "ct_zones": {"B": 8, "Mid": 3, "A": 1},
+            "t_zones": {"A": 5, "Mid": 3, "B": 2},
+            "ct_places": {"B Site": 6, "Window": 3, "B Apps": 2, "A Site": 1},
+            "t_places": {"Palace": 4, "Mid": 3, "B Apps": 2, "A Ramp": 1},
+        },
+        # 4: CT A-site
+        {
+            "ct_rounds": 12,
+            "t_rounds": 10,
+            "ct_zones": {"A": 9, "Mid": 3},
+            "t_zones": {"A": 6, "Mid": 2, "B": 2},
+            "ct_places": {"A Site": 7, "Connector": 3, "A Ramp": 2},
+            "t_places": {"A Ramp": 5, "Mid": 2, "B Apps": 2, "Palace": 1},
+        },
+        # 5: donk666 (агрессивный рифлер: CT Mid/Connector, T A Ramp + Mid)
+        {
+            "ct_rounds": 10,
+            "t_rounds": 12,
+            "ct_zones": {"Mid": 6, "A": 3, "B": 1},
+            "t_zones": {"A": 6, "Mid": 4, "B": 2},
+            "ct_places": {"Connector": 4, "Window": 2, "A Site": 3, "B Site": 1},
+            "t_places": {"A Ramp": 5, "Mid": 4, "B Apps": 2, "Palace": 1},
+        },
+        # 6..9: остальные игроки T
+        {
+            "ct_rounds": 10,
+            "t_rounds": 12,
+            "ct_zones": {"A": 7, "Mid": 2, "B": 1},
+            "t_zones": {"A": 7, "Mid": 3, "B": 2},
+            "ct_places": {"A Site": 6, "Connector": 2, "Palace": 1, "B Site": 1},
+            "t_places": {"Palace": 6, "Mid": 3, "B Apps": 2, "A Ramp": 1},
+        },
+        {
+            "ct_rounds": 10,
+            "t_rounds": 12,
+            "ct_zones": {"Mid": 7, "A": 2, "B": 1},
+            "t_zones": {"Mid": 7, "A": 3, "B": 2},
+            "ct_places": {"Window": 5, "Connector": 2, "A Site": 2, "B Site": 1},
+            "t_places": {"Mid": 7, "A Ramp": 3, "B Apps": 2},
+        },
+        {
+            "ct_rounds": 10,
+            "t_rounds": 12,
+            "ct_zones": {"B": 7, "Mid": 2, "A": 1},
+            "t_zones": {"B": 7, "Mid": 3, "A": 2},
+            "ct_places": {"B Site": 6, "Window": 2, "B Apps": 1, "A Site": 1},
+            "t_places": {"B Apps": 7, "Mid": 3, "A Ramp": 2},
+        },
+        {
+            "ct_rounds": 10,
+            "t_rounds": 12,
+            "ct_zones": {"B": 6, "A": 3, "Mid": 1},
+            "t_zones": {"A": 6, "B": 4, "Mid": 2},
+            "ct_places": {"B Site": 5, "A Site": 3, "B Apps": 1, "Connector": 1},
+            "t_places": {"A Ramp": 4, "B Apps": 4, "Palace": 2, "Mid": 2},
+        },
+    ]
+    for p, pos in zip(players, sample_positions, strict=False):
+        p["positions"] = pos
+
     return ParsedDemo(
         map_name=map_name,
         tick_rate=64,
@@ -2003,6 +2243,7 @@ def build_sample_demo() -> ParsedDemo:
         score_ct=13,
         score_t=9,
         duration_seconds=2140,
+        match_fingerprint=compute_match_fingerprint(map_name, 22, players),
         analysis={
             "radar": radar_meta_dict(map_name),
             "players": players,

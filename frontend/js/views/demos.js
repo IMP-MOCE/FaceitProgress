@@ -149,7 +149,7 @@ function renderDemoList(page) {
   );
 }
 
-export async function demoView(main, { args, signal }) {
+export async function demoView(main, { args, params, signal }) {
   const id = Number(args[0]);
   replace(main, loading("Загружаем разбор демки…"));
   let demo;
@@ -475,6 +475,13 @@ export async function demoView(main, { args, signal }) {
     renderEpisodes();
   });
   episodeFilter.addEventListener("change", renderEpisodes);
+
+  // Автофокус на игроке, если перешли из профиля по ?player=<steamid>
+  const preselectSid = params?.get("player") || "";
+  if (preselectSid && demo.players.some((p) => p.steamid === preselectSid)) {
+    playerSelect.value = preselectSid;
+    radar.setPlayer(preselectSid);
+  }
   renderEpisodes();
 
   const header = h(
@@ -558,6 +565,63 @@ function toggleChip(label, initial, onChange) {
   return h("label", { class: "checkbox checkbox--compact" }, input, h("span", { text: label }));
 }
 
+function topZoneLabel(zones) {
+  if (!zones || typeof zones !== "object") return "";
+  const entries = Object.entries(zones).filter(([, v]) => Number(v) > 0);
+  if (!entries.length) return "";
+  entries.sort((a, b) => Number(b[1]) - Number(a[1]));
+  return entries[0][0];
+}
+
+function summarizePlayerPos(pos) {
+  if (!pos) return "—";
+  const ct = topZoneLabel(pos.ct_zones);
+  const t = topZoneLabel(pos.t_zones);
+  const parts = [];
+  if (ct) parts.push(`CT: ${ct}`);
+  if (t) parts.push(`T: ${t}`);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+function profileActionCell(p) {
+  if (p.tracked_player_id) {
+    return h("a", {
+      class: "btn btn--secondary btn--small",
+      href: `#/players/${p.tracked_player_id}`,
+      text: "Профиль →",
+    });
+  }
+  if (!p.steamid || !/^7656119\d{10}$/.test(p.steamid)) {
+    return h("span", { class: "muted", text: "—" });
+  }
+  const slot = h("span");
+  const btn = h("button", {
+    class: "btn btn--ghost btn--small",
+    type: "button",
+    text: "+ FACEIT",
+    on: {
+      click: async () => {
+        try {
+          const created = await busy(btn, () => api.players.create({ query: p.steamid }), "Ищем…");
+          toast(`Добавлен профиль ${created.nickname}`);
+          replace(
+            slot,
+            h("a", {
+              class: "btn btn--secondary btn--small",
+              href: `#/players/${created.id}`,
+              text: "Профиль →",
+            }),
+          );
+        } catch (error) {
+          toast(error.detail || error.message || "Профиль на FACEIT не найден", "error");
+        }
+      },
+    },
+  });
+  slot.append(btn);
+  return slot;
+}
+
 function playersDemoTable(players, onPick) {
   const rows = players.map((p) => {
     const mk = p.multi_kills || {};
@@ -590,8 +654,9 @@ function playersDemoTable(players, onPick) {
       h("td", { "data-label": "С гранатой" }, String(p.deaths_with_grenade)),
       h("td", { "data-label": "Урон гран." }, String(p.utility_damage)),
       h("td", { "data-label": "Флеш враг/тим" }, `${p.enemies_flashed} / ${p.teammates_flashed}`),
-      h("td", { "data-label": "Энтри" }, `${p.entry_kills}/${p.entry_deaths}`),
+      h("td", { "data-label": "Позиции" }, summarizePlayerPos(p.positions)),
       h("td", { "data-label": "Мульти" }, multi || "—"),
+      h("td", { "data-label": "Профиль" }, profileActionCell(p)),
     );
   });
 
@@ -618,8 +683,9 @@ function playersDemoTable(players, onPick) {
             "С гранатой",
             "Урон гран.",
             "Флеш враг/тим",
-            "Энтри",
+            "Позиции",
             "Мульти",
+            "Профиль",
           ].map((t) => h("th", { scope: "col", text: t })),
         ),
       ),

@@ -25,6 +25,7 @@ from app.schemas.analytics import (
     StudyPlayerBrief,
 )
 from app.schemas.players import StyleStatsOut
+from app.services import demo_stats as demo_stats_service
 from app.services import metrics, rules
 from app.services.stats import metric_value
 
@@ -274,6 +275,7 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
     target_style = _style_for(target, map_name)
     top = _top_matches(target_all)
     target_brief = _player_brief(target, target_total)
+    target_demo = demo_stats_service.player_demo_profile(db, user.id, target, map_name=map_name)
 
     me = players_repo.get_me(db, user.id)
     if me is None:
@@ -288,6 +290,7 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
             target=target_brief,
             my_style=None,
             target_style=target_style,
+            target_positions=target_demo.positions_by_map,
             comparison=[],
             gaps=[],
             top_matches=top,
@@ -305,6 +308,7 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
             target=target_brief,
             my_style=target_style,
             target_style=target_style,
+            target_positions=target_demo.positions_by_map,
             comparison=[],
             gaps=[],
             top_matches=top,
@@ -314,6 +318,7 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
     my_recent = my_all[: metrics.OVERVIEW_SIZE]
     my_style = _style_for(me, map_name)
     my_brief = _player_brief(me, my_total)
+    my_demo = demo_stats_service.player_demo_profile(db, user.id, me, map_name=map_name)
 
     recent_specs: list[
         tuple[str, str, metrics.AnyMetric, Literal["pct", "ratio", "number"], int]
@@ -373,8 +378,59 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
             )
         )
 
+    if my_demo.demos_count > 0 or target_demo.demos_count > 0:
+        demo_hint = (
+            f"из демок · Вы: {my_demo.demos_count} · {target.nickname}: {target_demo.demos_count}"
+        )
+        demo_specs: list[tuple[str, str, Literal["pct", "ratio", "number"], int, str]] = [
+            (
+                "counter_strafe_pct",
+                "Counter-Strafe % (демки)",
+                "pct",
+                1,
+                f"доля точных выстрелов после остановки ({demo_hint})",
+            ),
+            (
+                "untraded_death_pct",
+                "Смерти без размена % (демки)",
+                "pct",
+                1,
+                f"чем ниже, тем лучше позиция с командой ({demo_hint})",
+            ),
+            (
+                "deaths_with_grenade_per_match",
+                "Смерти с гранатой / матч (демки)",
+                "number",
+                2,
+                f"чем ниже, тем лучше тайминги гранат ({demo_hint})",
+            ),
+            (
+                "utility_damage_per_match",
+                "Урон гранатами / матч (демки)",
+                "number",
+                1,
+                f"урон HE и молотовыми из разобранных демок ({demo_hint})",
+            ),
+        ]
+        for key, label, unit, digits, hint in demo_specs:
+            my_v = getattr(my_demo, key, None)
+            tgt_v = getattr(target_demo, key, None)
+            rows.append(
+                StudyMetricRow(
+                    key=key,
+                    label=label,
+                    category="demo",
+                    unit=unit,
+                    my_value=my_v,
+                    target_value=tgt_v,
+                    diff=_diff(my_v, tgt_v, digits),
+                    hint=hint,
+                )
+            )
+
     # Ключевые направления обучения: где отслеживаемый игрок заметно сильнее
     thresholds: dict[str, tuple[float, int, str]] = {
+        "counter_strafe_pct": (4.0, 1, "процент counter-strafing (по демкам)"),
         "adr": (5.0, 1, "урон за раунд"),
         "utility_damage_per_round": (0.7, 2, "урон гранатами за раунд"),
         "enemies_flashed_per_round": (0.04, 2, "ослеплённых врагов за раунд"),
@@ -421,6 +477,7 @@ def study(db: Session, user: User, target: Player, map_name: str | None = None) 
         target=target_brief,
         my_style=my_style,
         target_style=target_style,
+        target_positions=target_demo.positions_by_map,
         comparison=rows,
         gaps=gaps,
         top_matches=top,

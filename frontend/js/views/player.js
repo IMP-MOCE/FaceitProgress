@@ -451,6 +451,7 @@ function overviewTab(state) {
   const to = h("input", { id: "filter-to", name: "to", type: "date", value: filters.to });
   const formStatus = h("div", { class: "form__status" });
   const statsBox = h("div", { class: "overview" });
+  const demoStatsBox = h("div", { class: "demo-stats-box" });
   const historyBox = h("div", { class: "history" });
 
   const query = () => ({
@@ -488,6 +489,15 @@ function overviewTab(state) {
       {
         signal,
         loadingText: "Считаем показатели…",
+      },
+    );
+    loadInto(
+      demoStatsBox,
+      () => api.players.demoStats(player.id, { map: filters.map || null }, signal),
+      (ds) => renderDemoProfileSection(state, ds),
+      {
+        signal,
+        loadingText: "Подтягиваем механику и позиции из демок…",
       },
     );
     loadHistory();
@@ -584,8 +594,206 @@ function overviewTab(state) {
     { class: "stack" },
     form,
     statsBox,
+    demoStatsBox,
     h("h2", { class: "section-title", text: "История матчей" }),
     historyBox,
+  );
+}
+
+function renderPositionsCards(positionsByMap, title = "Позиции на картах (CT / T)") {
+  if (!positionsByMap || !positionsByMap.length) return null;
+  const renderSide = (label, cls, rounds, zones, places) => {
+    if (!rounds) {
+      return h(
+        "div",
+        { class: ["pos-side", cls] },
+        h("h4", { class: "pos-side__title", text: label }),
+        h("p", { class: "muted", text: "Недостаточно раундов" }),
+      );
+    }
+    return h(
+      "div",
+      { class: ["pos-side", cls] },
+      h("h4", { class: "pos-side__title", text: `${label} (${rounds} раундов)` }),
+      h(
+        "ul",
+        { class: "pos-bars", role: "list" },
+        zones.map((z) =>
+          h(
+            "li",
+            { class: "pos-row" },
+            h(
+              "div",
+              { class: "pos-row__head" },
+              h("span", { class: "pos-row__zone", text: z.zone }),
+              h("span", { class: "pos-row__pct", text: `${fmtPct(z.pct)} (${z.rounds})` }),
+            ),
+            h("progress", { class: "pos-bar", max: "100", value: String(z.pct) }),
+          ),
+        ),
+      ),
+      places.length
+        ? h(
+            "p",
+            { class: "pos-places" },
+            h("span", { class: "muted", text: "Топ-точки: " }),
+            places.map((pl) => badge(`${pl.place} ${fmtPct(pl.pct)}`)),
+          )
+        : null,
+    );
+  };
+
+  return h(
+    "section",
+    { class: "card stack", "data-testid": "player-positions" },
+    h("h3", { class: "card__title", text: title }),
+    h(
+      "div",
+      { class: "pos-grid" },
+      positionsByMap.map((mp) =>
+        h(
+          "article",
+          { class: "pos-card" },
+          h(
+            "div",
+            { class: "pos-card__head" },
+            badge(mp.map_name, "accent"),
+            h("span", { class: "muted", text: `по ${matchesDative(mp.demos_count)}` }),
+          ),
+          h(
+            "div",
+            { class: "pos-card__sides" },
+            renderSide("За CT — где играет", "pos-side--ct", mp.ct_rounds, mp.ct_zones, mp.ct_top_places),
+            renderSide("За T — куда ходит", "pos-side--t", mp.t_rounds, mp.t_zones, mp.t_top_places),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderDemoProfileSection(state, ds) {
+  if (!ds.steam_id_64) {
+    return notice(
+      "SteamID64 ещё не привязан к этому профилю — нажмите «Обновить из FACEIT», чтобы автоматически подтягивать Counter-Strafe и позиции из разобранных демок.",
+      "info",
+    );
+  }
+  if (ds.demos_count === 0) {
+    return h(
+      "section",
+      { class: "card stack", "data-testid": "demo-stats-empty" },
+      h("h2", { class: "card__title", text: "Механика и позиции из демок CS2" }),
+      h("p", {
+        class: "muted",
+        text: ds.map
+          ? `Для ${state.player.nickname} пока нет разобранных демок на карте ${ds.map}. Загрузите демку любого матча с этим игроком — 1 демка обновляет сразу всех 10 участников.`
+          : `Для ${state.player.nickname} пока нет данных в общем пуле демок. Загрузите любой .dem/.dem.zst с его участием — данные Counter-Strafe, гранат и CT/T-позиций появятся здесь автоматически.`,
+      }),
+      h(
+        "div",
+        { class: "form__actions" },
+        h("a", { class: "btn btn--secondary btn--small", href: "#/demos", text: "Перейти к разбору демок" }),
+      ),
+    );
+  }
+
+  const items = [
+    [
+      "Counter-Strafe",
+      fmtPct(ds.counter_strafe_pct),
+      ds.shots_checked ? `${ds.shots_counter_strafed} / ${ds.shots_checked} выстр.` : "нет данных",
+    ],
+    [
+      "Смерти без размена",
+      fmtPct(ds.untraded_death_pct),
+      `трейд-киллов: ${ds.trade_kills} · без разм.: ${ds.untraded_deaths}`,
+    ],
+    [
+      "Смерти с гранатой",
+      ds.deaths_with_grenade_per_match !== null ? `${fmtNum(ds.deaths_with_grenade_per_match, 2)} / матч` : "—",
+      `всего: ${ds.deaths_with_grenade}`,
+    ],
+    [
+      "Урон гранатами",
+      ds.utility_damage_per_match !== null ? `${fmtAdr(ds.utility_damage_per_match)} / матч` : "—",
+      ds.utility_damage_per_round !== null ? `${fmtNum(ds.utility_damage_per_round, 2)} за раунд` : "",
+    ],
+    [
+      "Флешки (враг / тим)",
+      ds.enemies_flashed_per_match !== null
+        ? `${fmtNum(ds.enemies_flashed_per_match, 1)} / ${fmtNum(ds.teammates_flashed_per_match, 1)}`
+        : "—",
+      "в среднем за матч",
+    ],
+    [
+      "Энтри из демок",
+      fmtPct(ds.entry_success_pct),
+      `${ds.entry_kills} выиграно / ${ds.entry_deaths} проиграно`,
+    ],
+  ];
+
+  const ownDemosBlock = ds.own_demos.length
+    ? h(
+        "section",
+        { class: "card stack" },
+        h("h3", { class: "card__title", text: "Ваши разобранные демки с этим игроком" }),
+        h(
+          "ul",
+          { class: "own-demo-list", role: "list" },
+          ds.own_demos.map((d) =>
+            h(
+              "li",
+              { class: "own-demo-item" },
+              h(
+                "div",
+                { class: "own-demo-item__info" },
+                badge(d.map_name, "accent"),
+                h("strong", { text: d.filename }),
+                h("span", {
+                  class: "muted",
+                  text: `K/D ${d.kills}/${d.deaths} · ADR ${fmtAdr(d.adr)} · CS ${fmtPct(d.counter_strafe_pct)}`,
+                }),
+              ),
+              h("a", {
+                class: "btn btn--secondary btn--small",
+                href: `#/demos/${d.demo_id}?player=${encodeURIComponent(ds.steam_id_64)}`,
+                text: "Открыть в 2D",
+              }),
+            ),
+          ),
+        ),
+      )
+    : null;
+
+  return h(
+    "div",
+    { class: "stack", "data-testid": "demo-stats" },
+    h(
+      "section",
+      { class: "card stack" },
+      h(
+        "div",
+        { class: "pos-card__head" },
+        h("h2", { class: "card__title", text: "Механика из демок CS2" }),
+        badge(`общий пул: ${matchesWord(ds.demos_count)} · ${ds.rounds_total} раундов`, "ok"),
+      ),
+      h(
+        "div",
+        { class: "style-grid" },
+        items.map(([label, val, sub]) =>
+          h(
+            "div",
+            { class: "style-item" },
+            h("div", { class: "metric__label", text: label }),
+            h("div", { class: "style-item__value", text: val }),
+            sub ? h("div", { class: "metric__detail", text: sub }) : null,
+          ),
+        ),
+      ),
+    ),
+    renderPositionsCards(ds.positions_by_map),
+    ownDemosBlock,
   );
 }
 
@@ -1140,6 +1348,15 @@ function renderStudy(state, data) {
             h("tbody", {}, rows),
           ),
         ),
+      ),
+    );
+  }
+
+  if (data.target_positions && data.target_positions.length) {
+    parts.push(
+      renderPositionsCards(
+        data.target_positions,
+        `Где играет ${data.target.nickname} (CT / T по разобранным демкам)`,
       ),
     );
   }

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field, computed_field
 
 from app.schemas.common import ApiModel
+from app.schemas.demos import MapPositionsOut
 from app.schemas.players import StyleStatsOut
 from app.schemas.stats import MetricValue, faceit_room_url
 
@@ -129,7 +130,7 @@ class StudyPlayerBrief(ApiModel):
 class StudyMetricRow(ApiModel):
     key: str
     label: str
-    category: Literal["recent", "style"]
+    category: Literal["recent", "style", "demo"]
     unit: Literal["pct", "ratio", "number"]
     my_value: float | None
     target_value: float | None
@@ -155,6 +156,7 @@ class StudyOut(ApiModel):
     target: StudyPlayerBrief
     my_style: StyleStatsOut | None
     target_style: StyleStatsOut | None
+    target_positions: list[MapPositionsOut] = Field(default_factory=list)
     comparison: list[StudyMetricRow]
     gaps: list[StudyGap]
     top_matches: list[MatchBrief]

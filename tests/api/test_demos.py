@@ -5,7 +5,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.services.demo_parser import _extract_round_effects, _extract_round_shots
-from app.services.map_meta import MAPS, is_lower_level, radar_meta_dict, world_to_radar
+from app.services.map_meta import (
+    MAPS,
+    classify_macro_zone,
+    format_place_name,
+    is_lower_level,
+    radar_meta_dict,
+    world_to_radar,
+)
 
 DEMOS = "/api/v1/demos"
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
@@ -175,3 +182,76 @@ def test_extract_round_shots_and_effects_helpers() -> None:
     molly = next(e for e in effects[1] if e["type"] == "molotov")
     assert molly["end_t"] - molly["t"] == 7.0
     assert molly["lvl"] == 0
+
+
+def test_crowd_pool_demo_stats_dedup_positions_and_study(
+    client: TestClient, user: dict[str, str], stranger: dict[str, str]
+) -> None:
+    # 1. Добавляем игрока напрямую по SteamID64 (как из таблицы 10 игроков демки)
+    me_resp = client.post("/api/v1/players", json={"query": "76561199545051966"}, headers=user)
+    assert me_resp.status_code == 201, me_resp.text
+    me = me_resp.json()
+    assert me["nickname"] == "demo_player"
+    assert me["steam_id_64"] == "76561199545051966"
+
+    target = client.post("/api/v1/players", json={"query": "patchy_player"}, headers=user).json()
+    assert target["steam_id_64"] == "76561198386265483"
+
+    # Отмечаем demo_player как «мой профиль»
+    assert (
+        client.patch(f"/api/v1/players/{me['id']}", json={"is_me": True}, headers=user).status_code
+        == 200
+    )
+
+    # 2. Другой пользователь загружает демку — общий пул сразу отдаёт метрики обоим игрокам
+    stranger_demo = client.post(f"{DEMOS}/sample", headers=stranger)
+    assert stranger_demo.status_code == 201
+
+    ds = client.get(f"/api/v1/players/{me['id']}/demo-stats", headers=user).json()
+    assert ds["demos_count"] == 1
+    assert ds["counter_strafe_pct"] is not None and ds["counter_strafe_pct"] > 50
+    assert ds["own_demos"] == []  # чужая демка приватна — ссылки нет
+    assert len(ds["positions_by_map"]) == 1
+    mp = ds["positions_by_map"][0]
+    assert mp["map_name"] == "de_mirage"
+    assert mp["ct_zones"][0]["zone"] == "A"
+    assert mp["t_zones"][0]["zone"] == "Mid"
+
+    # Фильтр по другой карте даёт 0 матчей
+    empty_map = client.get(
+        f"/api/v1/players/{me['id']}/demo-stats", params={"map": "de_inferno"}, headers=user
+    ).json()
+    assert empty_map["demos_count"] == 0
+
+    # 3. Текущий пользователь загружает тот же матч → дедупликация по match_fingerprint
+    own_demo_id = client.post(f"{DEMOS}/sample", headers=user).json()["id"]
+    ds_after = client.get(f"/api/v1/players/{me['id']}/demo-stats", headers=user).json()
+    assert ds_after["demos_count"] == 1
+    assert len(ds_after["own_demos"]) == 1
+    assert ds_after["own_demos"][0]["demo_id"] == own_demo_id
+
+    # В таблице игроков демки подсвечивается tracked_player_id
+    detail = client.get(f"{DEMOS}/{own_demo_id}", headers=user).json()
+    tracked_by_sid = {p["steamid"]: p.get("tracked_player_id") for p in detail["players"]}
+    assert tracked_by_sid["76561199545051966"] == me["id"]
+    assert tracked_by_sid["76561198386265483"] == target["id"]
+
+    # 4. Во вкладке «Учиться / vs Я» появляются Counter-Strafe % из демок и CT/T-позиции цели
+    study = client.get(f"/api/v1/players/{target['id']}/study", headers=user).json()
+    assert study["status"] == "ready"
+    demo_keys = {r["key"] for r in study["comparison"] if r["category"] == "demo"}
+    assert "counter_strafe_pct" in demo_keys
+    assert len(study["target_positions"]) == 1
+    assert study["target_positions"][0]["map_name"] == "de_mirage"
+
+
+def test_place_formatting_and_macro_zone_classification() -> None:
+    assert format_place_name("BombsiteA") == "A Site"
+    assert format_place_name("SnipersNest") == "Window"
+    assert format_place_name("PalaceAlley") == "Palace Alley"
+    assert classify_macro_zone("de_mirage", "BombsiteA") == "A"
+    assert classify_macro_zone("de_mirage", "Connector") == "Mid"
+    assert classify_macro_zone("de_mirage", "Apartments") == "B"
+    # Фолбэк по координатам, если navmesh-имя пустое
+    assert classify_macro_zone("de_mirage", "", 0.54, 0.76) == "A"
+    assert classify_macro_zone("de_mirage", "", 0.23, 0.28) == "B"

@@ -76,7 +76,7 @@ def create_sample_demo(user: CurrentUser, db: DbSession, response: Response) -> 
     responses=problem_responses(401, 404),
 )
 def get_demo(demo_id: DemoId, user: CurrentUser, db: DbSession) -> DemoDetailOut:
-    return demos_service.to_detail(_owned_demo(db, user, demo_id))
+    return demos_service.to_detail(_owned_demo(db, user, demo_id), db=db, user_id=user.id)
 
 
 @router.get(

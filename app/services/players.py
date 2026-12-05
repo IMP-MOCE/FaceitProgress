@@ -18,6 +18,7 @@ from app.models import Player, User
 from app.repositories import matches, players
 
 NICKNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{2,32}$")
+STEAM_ID_64_RE = re.compile(r"^7656119\d{10}$")
 RETRY_AFTER_SECONDS = "30"
 ALREADY_TRACKED = "Этот игрок уже добавлен"
 
@@ -52,6 +53,8 @@ def _apply_profile(player: Player, profile: FaceitPlayer) -> None:
     player.faceit_url = profile.faceit_url
     player.elo = profile.elo
     player.skill_level = profile.skill_level
+    if profile.steam_id_64:
+        player.steam_id_64 = profile.steam_id_64
 
 
 def _apply_history(db: Session, player: Player, history: MatchHistory) -> None:
@@ -81,14 +84,16 @@ def _fetch_extended_safely(client: FaceitClient, faceit_id: str) -> dict[str, An
 
 
 def create(db: Session, client: FaceitClient, user: User, query: str, note: str | None) -> Player:
-    nickname = parse_query(query)
+    stripped = query.strip()
+    is_steam = bool(STEAM_ID_64_RE.fullmatch(stripped))
+    lookup = stripped if is_steam else parse_query(query)
     try:
-        profile = client.find_player(nickname)
+        profile = client.find_player_by_steam_id(lookup) if is_steam else client.find_player(lookup)
         if players.get_by_faceit_id(db, user.id, profile.faceit_id) is not None:
             raise Conflict(ALREADY_TRACKED)
         history = client.get_match_history(profile.faceit_id)
     except FaceitPlayerNotFoundError as exc:
-        raise PlayerNotFoundInSource(f"Игрок «{nickname}» не найден на FACEIT") from exc
+        raise PlayerNotFoundInSource(f"Игрок «{lookup}» не найден на FACEIT") from exc
     except FaceitUnavailableError as exc:
         raise _source_unavailable() from exc
 

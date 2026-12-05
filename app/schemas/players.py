@@ -70,6 +70,7 @@ class ExtendedStatsOut(ApiModel):
 class PlayerOut(ApiModel):
     id: int
     faceit_id: str
+    steam_id_64: str | None = None
     nickname: str
     country: str | None
     faceit_url: str | None

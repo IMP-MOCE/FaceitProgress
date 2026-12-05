@@ -152,6 +152,7 @@ export const api = {
     maps: (id, query, signal) => get(`/players/${id}/maps`, query, signal),
     insights: (id, signal) => get(`/players/${id}/insights`, null, signal),
     study: (id, query, signal) => get(`/players/${id}/study`, query, signal),
+    demoStats: (id, query, signal) => get(`/players/${id}/demo-stats`, query, signal),
   },
 
   goals: {

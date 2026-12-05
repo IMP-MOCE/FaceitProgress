@@ -5,6 +5,8 @@
     v = (pos_y - y) / (scale * 1024)
 """
 
+import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -262,3 +264,188 @@ def radar_meta_dict(map_name: str | None) -> dict[str, Any]:
             {"x": x, "y": y, "w": w, "h": h, "kind": kind} for x, y, w, h, kind in meta.zones
         ],
     }
+
+
+_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_PLACE_ALIASES: dict[str, str] = {
+    "bombsitea": "A Site",
+    "bombsiteb": "B Site",
+    "asite": "A Site",
+    "bsite": "B Site",
+    "snipersnest": "Window",
+    "ctspawn": "CT Spawn",
+    "tspawn": "T Spawn",
+    "topofmid": "Top Mid",
+    "aramp": "A Ramp",
+    "amain": "A Main",
+    "bmain": "B Main",
+    "along": "A Long",
+    "longa": "A Long",
+    "shorta": "A Short",
+    "ashort": "A Short",
+    "bshort": "B Short",
+    "shortb": "B Short",
+    "bapps": "B Apps",
+    "btunnels": "B Tunnels",
+}
+_A_TOKENS = (
+    "bombsitea",
+    "asite",
+    "a site",
+    "palace",
+    "aramp",
+    "a ramp",
+    "amain",
+    "a main",
+    "stairs",
+    "jungle",
+    "ticket",
+    "tetris",
+    "balcony",
+    "pit",
+    "along",
+    "longa",
+    "a long",
+    "shorta",
+    "ashort",
+    "a short",
+    "catwalk",
+    "goose",
+    "arch",
+    "library",
+    "graveyard",
+    "quad",
+    "forklift",
+    "squeaky",
+    "rafters",
+    "hut",
+    "lobby",
+    "donut",
+    "temple",
+    "ivy",
+    "bathroom",
+    "toilets",
+    "playground",
+    "fountain",
+    "bank",
+    "truck",
+)
+_B_TOKENS = (
+    "bombsiteb",
+    "bsite",
+    "b site",
+    "bapps",
+    "b apps",
+    "apartments",
+    "bmain",
+    "b main",
+    "market",
+    "shop",
+    "kitchen",
+    "van",
+    "bench",
+    "shortb",
+    "bshort",
+    "b short",
+    "btunnels",
+    "tunnels",
+    "banana",
+    "coffin",
+    "ruins",
+    "church",
+    "construction",
+    "cave",
+    "cheetah",
+    "alley",
+    "canal",
+    "water",
+    "monster",
+    "toxic",
+    "secret",
+    "vents",
+    "decon",
+    "checkers",
+    "sunroom",
+    "popdog",
+    "oil",
+)
+_MID_TOKENS = (
+    "mid",
+    "middle",
+    "window",
+    "snipersnest",
+    "connector",
+    "underpass",
+    "outside",
+    "yard",
+    "garage",
+    "highway",
+    "whitebox",
+    "bridge",
+    "boost",
+    "cat",
+)
+
+
+def is_spawn_place(raw: str | None) -> bool:
+    if not raw:
+        return False
+    norm = raw.strip().lower().replace(" ", "").replace("_", "")
+    return norm in {"ctspawn", "tspawn", "spawn"}
+
+
+def format_place_name(raw: str | None) -> str:
+    if not raw:
+        return ""
+    cleaned = raw.strip().replace("_", " ")
+    compact = cleaned.lower().replace(" ", "")
+    if compact in _PLACE_ALIASES:
+        return _PLACE_ALIASES[compact]
+    spaced = _CAMEL_RE.sub(" ", cleaned)
+    return " ".join(spaced.split())
+
+
+def nearest_callout_name(
+    map_name: str | None, u: float | None, v: float | None, *, include_spawns: bool = False
+) -> str | None:
+    if u is None or v is None:
+        return None
+    meta = MAPS.get((map_name or "").lower())
+    if meta is None or not meta.callouts:
+        return None
+    best_label: str | None = None
+    best_dist = 999.0
+    for label, cu, cv, kind in meta.callouts:
+        if not include_spawns and kind == "spawn":
+            continue
+        d = math.hypot(u - cu, v - cv)
+        if d < best_dist:
+            best_dist = d
+            best_label = label
+    return best_label
+
+
+def classify_macro_zone(
+    map_name: str | None,
+    place_name: str | None,
+    u: float | None = None,
+    v: float | None = None,
+) -> str:
+    """Группирует позицию игрока в макро-зону карты: 'A', 'Mid', 'B' или 'Other'."""
+    candidates: list[str] = []
+    if place_name and not is_spawn_place(place_name):
+        candidates.append(place_name)
+    fallback_callout = nearest_callout_name(map_name, u, v, include_spawns=False)
+    if fallback_callout:
+        candidates.append(fallback_callout)
+
+    for text in candidates:
+        low = text.strip().lower()
+        compact = low.replace(" ", "").replace("_", "")
+        if any(tok in low or tok in compact for tok in _MID_TOKENS):
+            return "Mid"
+        if any(tok in low or tok in compact for tok in _A_TOKENS):
+            return "A"
+        if any(tok in low or tok in compact for tok in _B_TOKENS):
+            return "B"
+    return "Other"

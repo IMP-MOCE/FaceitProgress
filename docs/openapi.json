@@ -1264,7 +1264,7 @@
           "players"
         ],
         "summary": "Учиться у игрока: сравнение с «моим профилем» и лучшие матчи",
-        "description": "Сравнивает показатели и стиль игры (энтри, клатчи, гранаты, флешки) с профилем пользователя (is_me=true) и возвращает лучшие матчи для разбора.",
+        "description": "Сравнивает показатели, стиль игры (энтри, клатчи, гранаты, флешки) и механику/позиции из демок с профилем пользователя (is_me=true).",
         "operationId": "study_player_api_v1_players__player_id__study_get",
         "security": [
           {
@@ -1307,6 +1307,95 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StudyOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации или недостаточно данных",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/players/{player_id}/demo-stats": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Механика и CT/T-позиции игрока из общего пула разобранных демок",
+        "description": "Агрегирует Counter-Strafe %, трейды, смерти с гранатой, урон гранатами и привычные позиции за CT/T по steam_id_64 из всех уникальных матчей (дедупликация по match_fingerprint). Ссылки на 2D-реплей отдаются только на личные демки пользователя.",
+        "operationId": "player_demo_stats_api_v1_players__player_id__demo_stats_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Player Id"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{2,32}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Map"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerDemoStatsOut"
                 }
               }
             }
@@ -3469,6 +3558,62 @@
         ],
         "title": "LoginRequest"
       },
+      "MapPositionsOut": {
+        "properties": {
+          "map_name": {
+            "type": "string",
+            "title": "Map Name"
+          },
+          "demos_count": {
+            "type": "integer",
+            "title": "Demos Count"
+          },
+          "ct_rounds": {
+            "type": "integer",
+            "title": "Ct Rounds"
+          },
+          "t_rounds": {
+            "type": "integer",
+            "title": "T Rounds"
+          },
+          "ct_zones": {
+            "items": {
+              "$ref": "#/components/schemas/PositionShareOut"
+            },
+            "type": "array",
+            "title": "Ct Zones"
+          },
+          "t_zones": {
+            "items": {
+              "$ref": "#/components/schemas/PositionShareOut"
+            },
+            "type": "array",
+            "title": "T Zones"
+          },
+          "ct_top_places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceShareOut"
+            },
+            "type": "array",
+            "title": "Ct Top Places"
+          },
+          "t_top_places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceShareOut"
+            },
+            "type": "array",
+            "title": "T Top Places"
+          }
+        },
+        "type": "object",
+        "required": [
+          "map_name",
+          "demos_count",
+          "ct_rounds",
+          "t_rounds"
+        ],
+        "title": "MapPositionsOut"
+      },
       "MapStatsOut": {
         "properties": {
           "map": {
@@ -4095,6 +4240,116 @@
         ],
         "title": "MetricValue"
       },
+      "OwnDemoBriefOut": {
+        "properties": {
+          "demo_id": {
+            "type": "integer",
+            "title": "Demo Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "map_name": {
+            "type": "string",
+            "title": "Map Name"
+          },
+          "score_ct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Ct"
+          },
+          "score_t": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score T"
+          },
+          "kills": {
+            "type": "integer",
+            "title": "Kills"
+          },
+          "deaths": {
+            "type": "integer",
+            "title": "Deaths"
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adr"
+          },
+          "counter_strafe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counter Strafe Pct"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "demo_id",
+          "filename",
+          "map_name",
+          "score_ct",
+          "score_t",
+          "kills",
+          "deaths",
+          "adr",
+          "counter_strafe_pct",
+          "created_at"
+        ],
+        "title": "OwnDemoBriefOut"
+      },
+      "PlaceShareOut": {
+        "properties": {
+          "place": {
+            "type": "string",
+            "title": "Place"
+          },
+          "rounds": {
+            "type": "integer",
+            "title": "Rounds"
+          },
+          "pct": {
+            "type": "number",
+            "title": "Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "place",
+          "rounds",
+          "pct"
+        ],
+        "title": "PlaceShareOut"
+      },
       "PlayerCreate": {
         "properties": {
           "query": {
@@ -4127,6 +4382,213 @@
         ],
         "title": "PlayerCreate"
       },
+      "PlayerDemoStatsOut": {
+        "properties": {
+          "player_id": {
+            "type": "integer",
+            "title": "Player Id"
+          },
+          "steam_id_64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Id 64"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "demos_count": {
+            "type": "integer",
+            "title": "Demos Count",
+            "description": "Уникальных матчей в общем пуле после дедупликации"
+          },
+          "rounds_total": {
+            "type": "integer",
+            "title": "Rounds Total",
+            "default": 0
+          },
+          "counter_strafe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counter Strafe Pct"
+          },
+          "shots_checked": {
+            "type": "integer",
+            "title": "Shots Checked",
+            "default": 0
+          },
+          "shots_counter_strafed": {
+            "type": "integer",
+            "title": "Shots Counter Strafed",
+            "default": 0
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adr"
+          },
+          "hs_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hs Pct"
+          },
+          "trade_kills": {
+            "type": "integer",
+            "title": "Trade Kills",
+            "default": 0
+          },
+          "untraded_deaths": {
+            "type": "integer",
+            "title": "Untraded Deaths",
+            "default": 0
+          },
+          "untraded_death_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Untraded Death Pct"
+          },
+          "deaths_with_grenade": {
+            "type": "integer",
+            "title": "Deaths With Grenade",
+            "default": 0
+          },
+          "deaths_with_grenade_per_match": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deaths With Grenade Per Match"
+          },
+          "utility_damage_per_match": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utility Damage Per Match"
+          },
+          "utility_damage_per_round": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utility Damage Per Round"
+          },
+          "enemies_flashed_per_match": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enemies Flashed Per Match"
+          },
+          "teammates_flashed_per_match": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teammates Flashed Per Match"
+          },
+          "entry_kills": {
+            "type": "integer",
+            "title": "Entry Kills",
+            "default": 0
+          },
+          "entry_deaths": {
+            "type": "integer",
+            "title": "Entry Deaths",
+            "default": 0
+          },
+          "entry_success_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Success Pct"
+          },
+          "positions_by_map": {
+            "items": {
+              "$ref": "#/components/schemas/MapPositionsOut"
+            },
+            "type": "array",
+            "title": "Positions By Map"
+          },
+          "own_demos": {
+            "items": {
+              "$ref": "#/components/schemas/OwnDemoBriefOut"
+            },
+            "type": "array",
+            "title": "Own Demos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "steam_id_64",
+          "map",
+          "demos_count"
+        ],
+        "title": "PlayerDemoStatsOut"
+      },
       "PlayerOut": {
         "properties": {
           "id": {
@@ -4136,6 +4598,17 @@
           "faceit_id": {
             "type": "string",
             "title": "Faceit Id"
+          },
+          "steam_id_64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Id 64"
           },
           "nickname": {
             "type": "string",
@@ -4324,6 +4797,29 @@
         },
         "type": "object",
         "title": "PlayerUpdate"
+      },
+      "PositionShareOut": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "title": "Zone"
+          },
+          "rounds": {
+            "type": "integer",
+            "title": "Rounds"
+          },
+          "pct": {
+            "type": "number",
+            "title": "Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "rounds",
+          "pct"
+        ],
+        "title": "PositionShareOut"
       },
       "ProblemDetail": {
         "properties": {
@@ -4705,7 +5201,8 @@
             "type": "string",
             "enum": [
               "recent",
-              "style"
+              "style",
+              "demo"
             ],
             "title": "Category"
           },
@@ -4841,6 +5338,13 @@
                 "type": "null"
               }
             ]
+          },
+          "target_positions": {
+            "items": {
+              "$ref": "#/components/schemas/MapPositionsOut"
+            },
+            "type": "array",
+            "title": "Target Positions"
           },
           "comparison": {
             "items": {

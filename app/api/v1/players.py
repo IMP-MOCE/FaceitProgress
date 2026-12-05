@@ -9,9 +9,11 @@ from app.repositories import matches as matches_repo
 from app.repositories import players as players_repo
 from app.schemas.analytics import CompareOut, InsightsOut, MapsOut, StudyOut
 from app.schemas.common import MAP_PATTERN, problem_responses
+from app.schemas.demos import PlayerDemoStatsOut
 from app.schemas.players import PlayerCreate, PlayerOut, PlayerPage, PlayerUpdate
 from app.schemas.stats import MatchOut, MatchPage, StatsOut
 from app.services import analytics as analytics_service
+from app.services import demo_stats as demo_stats_service
 from app.services import players as players_service
 from app.services import stats as stats_service
 
@@ -198,8 +200,8 @@ def player_insights(player: OwnedPlayer, db: DbSession) -> InsightsOut:
     "/{player_id}/study",
     summary="Учиться у игрока: сравнение с «моим профилем» и лучшие матчи",
     description=(
-        "Сравнивает показатели и стиль игры (энтри, клатчи, гранаты, флешки) "
-        "с профилем пользователя (is_me=true) и возвращает лучшие матчи для разбора."
+        "Сравнивает показатели, стиль игры (энтри, клатчи, гранаты, флешки) "
+        "и механику/позиции из демок с профилем пользователя (is_me=true)."
     ),
     responses=problem_responses(401, 404, 422),
 )
@@ -207,3 +209,19 @@ def study_player(
     player: OwnedPlayer, user: CurrentUser, db: DbSession, map_name: MapFilter = None
 ) -> StudyOut:
     return analytics_service.study(db, user, player, map_name)
+
+
+@router.get(
+    "/{player_id}/demo-stats",
+    summary="Механика и CT/T-позиции игрока из общего пула разобранных демок",
+    description=(
+        "Агрегирует Counter-Strafe %, трейды, смерти с гранатой, урон гранатами и "
+        "привычные позиции за CT/T по steam_id_64 из всех уникальных матчей (дедупликация "
+        "по match_fingerprint). Ссылки на 2D-реплей отдаются только на личные демки пользователя."
+    ),
+    responses=problem_responses(401, 404, 422),
+)
+def player_demo_stats(
+    player: OwnedPlayer, user: CurrentUser, db: DbSession, map_name: MapFilter = None
+) -> PlayerDemoStatsOut:
+    return demo_stats_service.player_demo_profile(db, user.id, player, map_name=map_name)
