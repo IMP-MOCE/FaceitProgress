@@ -8,6 +8,7 @@
 import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from app.clients.faceit import (
     HISTORY_LIMIT,
@@ -63,17 +64,143 @@ def _generate(nickname: str, spec: _Spec) -> list[FaceitMatch]:
         won = rng.random() < spec.win_chance
         deaths = rng.randint(10, 24)
         kills = max(0, deaths + rng.randint(-6, 8) + (3 if won else -2))
+        map_name = rng.choices(MAPS, weights=MAP_WEIGHTS)[0]
+        # Дополнительные поля читаются отдельным генератором, чтобы не менять старые контрольные
+        # значения won/kills/deaths/map в существующих тестах
+        extra_rng = random.Random(f"faceit-progress-ext:{nickname}:{index}")  # noqa: S311
+        loser_score = extra_rng.randint(4, 11)
+        rounds = 13 + loser_score
+        score = f"13 / {loser_score}" if won else f"{loser_score} / 13"
+        assists = extra_rng.randint(1, 8)
+        hs_ratio = extra_rng.uniform(0.32, 0.68)
+        headshots = min(kills, round(kills * hs_ratio))
+        headshots_pct = round(headshots / kills * 100, 1) if kills > 0 else 0.0
+        damage = max(kills * 80, round(kills * extra_rng.uniform(95, 128)))
+        adr = round(damage / rounds, 1)
+        kr_ratio = round(kills / rounds, 2)
+        mvps = extra_rng.randint(1, 5) if won else extra_rng.randint(0, 3)
+        double_kills = extra_rng.randint(1, 5)
+        triple_kills = extra_rng.randint(0, 2) if kills >= 15 else 0
+        quadro_kills = 1 if kills >= 24 and extra_rng.random() < 0.35 else 0
+        penta_kills = 1 if kills >= 28 and extra_rng.random() < 0.1 else 0
+
+        missing_stats = index in spec.missing_kd
         matches.append(
             FaceitMatch(
                 match_id=f"demo-{nickname}-{spec.match_count - index:04d}",
                 finished_at=ANCHOR - MATCH_INTERVAL * index,
-                map=rng.choices(MAPS, weights=MAP_WEIGHTS)[0],
+                map=map_name,
                 won=None if index in spec.missing_result else won,
-                kills=None if index in spec.missing_kd else kills,
-                deaths=None if index in spec.missing_kd else deaths,
+                kills=None if missing_stats else kills,
+                deaths=None if missing_stats else deaths,
+                assists=None if missing_stats else assists,
+                headshots=None if missing_stats else headshots,
+                headshots_pct=None if missing_stats else headshots_pct,
+                damage=None if missing_stats else damage,
+                rounds=None if missing_stats else rounds,
+                adr=None if missing_stats else adr,
+                kr_ratio=None if missing_stats else kr_ratio,
+                mvps=None if missing_stats else mvps,
+                double_kills=None if missing_stats else double_kills,
+                triple_kills=None if missing_stats else triple_kills,
+                quadro_kills=None if missing_stats else quadro_kills,
+                penta_kills=None if missing_stats else penta_kills,
+                score=None if index in spec.missing_result else score,
             )
         )
     return matches
+
+
+def _build_extended(nickname: str, spec: _Spec) -> dict[str, Any] | None:
+    if spec.match_count == 0:
+        return None
+    matches = _generate(nickname, spec)
+    rng = random.Random(f"faceit-progress-style:{nickname}")  # noqa: S311
+    elo_factor = ((spec.elo or 1200) - 900) / 1000.0  # 0..1+
+
+    def block(items: list[FaceitMatch], include_streak: bool = False) -> dict[str, Any]:
+        known = [m for m in items if m.won is not None]
+        wins = sum(1 for m in known if m.won)
+        complete_kd = [m for m in items if m.kills is not None and m.deaths is not None]
+        kills = sum(m.kills or 0 for m in complete_kd)
+        deaths = sum(m.deaths or 0 for m in complete_kd)
+        dmg_games = [m for m in items if m.damage is not None and m.rounds]
+        dmg = sum(m.damage or 0 for m in dmg_games)
+        rounds = sum(m.rounds or 0 for m in dmg_games)
+        hs_games = [m for m in items if m.headshots is not None and m.kills is not None]
+        hs = sum(m.headshots or 0 for m in hs_games)
+        hs_kills = sum(m.kills or 0 for m in hs_games)
+
+        entry_count = max(1, len(items) * 2)
+        entry_success = round(min(75.0, max(35.0, 48.0 + elo_factor * 14 + rng.uniform(-5, 5))), 1)
+        entry_wins = round(entry_count * entry_success / 100)
+        c1_count = max(1, len(items))
+        c1_rate = round(min(70.0, max(25.0, 34.0 + elo_factor * 14 + rng.uniform(-5, 5))), 1)
+        c1_wins = round(c1_count * c1_rate / 100)
+        c2_count = max(1, len(items) // 2)
+        c2_rate = round(min(45.0, max(10.0, 16.0 + elo_factor * 10 + rng.uniform(-4, 4))), 1)
+        c2_wins = round(c2_count * c2_rate / 100)
+
+        recent = ["1" if m.won else "0" for m in known[:5]] if include_streak else None
+        streak = 0
+        if include_streak:
+            for m in known:
+                if m.won:
+                    streak += 1
+                else:
+                    break
+
+        return {
+            "matches": len(items),
+            "wins": wins,
+            "win_rate": round(wins / len(known) * 100, 1) if known else None,
+            "kd": round(kills / deaths, 2) if deaths > 0 else None,
+            "kr": round(kills / rounds, 2) if rounds > 0 else None,
+            "adr": round(dmg / rounds, 1) if rounds > 0 else None,
+            "hs_pct": round(hs / hs_kills * 100, 1) if hs_kills > 0 else None,
+            "entry_rate": round(min(28.0, max(8.0, 12.0 + rng.uniform(-2, 4))), 1),
+            "entry_success": entry_success,
+            "entry_wins": entry_wins,
+            "entry_count": entry_count,
+            "clutch_1v1_rate": c1_rate,
+            "clutch_1v1_wins": c1_wins,
+            "clutch_1v1_count": c1_count,
+            "clutch_1v2_rate": c2_rate,
+            "clutch_1v2_wins": c2_wins,
+            "clutch_1v2_count": c2_count,
+            "flashes_per_round": round(
+                max(0.05, 0.14 + elo_factor * 0.14 + rng.uniform(-0.03, 0.03)), 2
+            ),
+            "flash_success": round(
+                min(75.0, max(35.0, 48.0 + elo_factor * 12 + rng.uniform(-4, 4))), 1
+            ),
+            "enemies_flashed_per_round": round(
+                max(0.04, 0.10 + elo_factor * 0.12 + rng.uniform(-0.02, 0.02)), 2
+            ),
+            "utility_per_round": round(
+                max(0.06, 0.14 + elo_factor * 0.15 + rng.uniform(-0.03, 0.03)), 2
+            ),
+            "utility_damage_per_round": round(
+                max(0.8, 2.2 + elo_factor * 2.8 + rng.uniform(-0.5, 0.5)), 2
+            ),
+            "utility_success": round(
+                min(65.0, max(25.0, 34.0 + elo_factor * 10 + rng.uniform(-4, 4))), 1
+            ),
+            "sniper_kill_rate": round(max(2.0, 9.0 + rng.uniform(-4, 6)), 1),
+            "current_win_streak": streak if include_streak else None,
+            "longest_win_streak": max(streak, 4) if include_streak else None,
+            "recent_results": recent,
+        }
+
+    by_map: dict[str, list[FaceitMatch]] = {}
+    for m in matches:
+        if m.map:
+            by_map.setdefault(m.map, []).append(m)
+
+    return {
+        "lifetime": block(matches, include_streak=True),
+        "maps": {name: block(items) for name, items in by_map.items()},
+    }
 
 
 class FixtureFaceitClient:
@@ -96,10 +223,18 @@ class FixtureFaceitClient:
     def get_player(self, faceit_id: str) -> FaceitPlayer:
         return self.find_player(faceit_id.removeprefix("demo-"))
 
-    def get_match_history(self, faceit_id: str, limit: int = HISTORY_LIMIT) -> MatchHistory:
+    def get_match_history(self, faceit_id: str, limit: int | None = None) -> MatchHistory:
+        effective = HISTORY_LIMIT if limit is None else limit
         nickname = faceit_id.removeprefix("demo-")
         spec = SPECS.get(nickname)
         if spec is None:
             raise FaceitPlayerNotFoundError(faceit_id)
         matches = _generate(nickname, spec)
-        return MatchHistory(matches=matches[:limit], reached_end=len(matches) <= limit)
+        return MatchHistory(matches=matches[:effective], reached_end=len(matches) <= effective)
+
+    def get_extended_stats(self, faceit_id: str) -> dict[str, Any] | None:
+        nickname = faceit_id.removeprefix("demo-")
+        spec = SPECS.get(nickname)
+        if spec is None:
+            return None
+        return _build_extended(nickname, spec)

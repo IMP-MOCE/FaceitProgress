@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { fmtDateTime } from "../format.js";
 import { navigate } from "../router.js";
-import { busy, confirmButton, emptyState, errorState, field, loadInto, notice, toast } from "../ui.js";
+import { badge, busy, confirmButton, emptyState, errorState, field, loadInto, notice, toast } from "../ui.js";
 
 const PAGE = 20;
 const DEMO_HINT =
@@ -141,7 +141,12 @@ function playerCard(player) {
     h(
       "div",
       { class: "player-card__main" },
-      h("a", { class: "player-card__name", href: `#/players/${player.id}`, text: player.nickname }),
+      h(
+        "div",
+        { class: "player-card__head" },
+        h("a", { class: "player-card__name", href: `#/players/${player.id}`, text: player.nickname }),
+        player.is_me ? badge("Мой профиль", "me") : null,
+      ),
       h(
         "p",
         { class: "player-card__meta" },

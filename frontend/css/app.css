@@ -549,6 +549,113 @@ textarea::placeholder {
   color: var(--warn);
 }
 
+.badge--me {
+  border-color: color-mix(in srgb, var(--info) 65%, transparent);
+  background: color-mix(in srgb, var(--info) 16%, var(--surface-2));
+  color: var(--info);
+}
+
+.player-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.form-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.form-dot--win {
+  background: color-mix(in srgb, var(--ok) 20%, var(--surface-2));
+  color: var(--ok);
+}
+
+.form-dot--loss {
+  background: color-mix(in srgb, var(--danger) 20%, var(--surface-2));
+  color: var(--danger);
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.style-item {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.style-item__value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin: 2px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-gaps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.study-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+}
+
+.study-hint {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.diff {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff--target {
+  color: var(--accent-text);
+}
+
+.diff--me {
+  color: var(--ok);
+}
+
+.diff--flat {
+  color: var(--muted);
+}
+
+.match-link {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
 .hint summary {
   display: inline-flex;
   align-items: center;
@@ -862,6 +969,7 @@ textarea::placeholder {
 
 .table-wrap {
   width: 100%;
+  overflow-x: auto;
 }
 
 .table {

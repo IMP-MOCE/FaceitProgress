@@ -1,15 +1,19 @@
-// Страница игрока: обзор и история (S02–S06), сравнение (S07), карты (S08), сводка (S09–S10)
+// Страница игрока: обзор и история (S02–S06), сравнение (S07), карты (S08), сводка (S09–S10), обучение (study)
 
 import { api } from "../api.js";
 import { h, nextId, replace } from "../dom.js";
 import {
   dateInputToIso,
   describeChange,
+  fmtAdr,
   fmtDate,
   fmtDateTime,
   fmtKd,
+  fmtNum,
   fmtPct,
   fmtPeriod,
+  fmtStudyDiff,
+  fmtStudyValue,
   matchesDative,
   matchesGenitive,
   matchesWord,
@@ -36,9 +40,10 @@ import { goalForm } from "./goal-form.js";
 const PAGE = 20;
 const TABS = [
   { id: "overview", label: "Обзор и история" },
-  { id: "compare", label: "Сравнение 20/20" },
+  { id: "compare", label: "Сравнение" },
   { id: "maps", label: "Карты" },
   { id: "insights", label: "Сводка и рекомендации" },
+  { id: "study", label: "Учиться / vs Я" },
 ];
 
 export async function playerView(main, { args, params, signal }) {
@@ -74,29 +79,37 @@ export async function playerView(main, { args, params, signal }) {
     },
   };
   // Список карт нужен фильтрам и форме цели; страница не ждёт его загрузки
-  const mapsReady = api.players
-    .maps(id, {}, signal)
-    .then((result) => {
-      state.maps = result.items.map((item) => item.map);
-    })
-    .catch(() => {});
+  let mapsReady = fetchMaps(state);
 
   const header = h("div");
   const goalSlot = h("div");
   const panel = h("div", { class: "tabpanel", role: "tabpanel", id: "player-tabpanel", tabindex: "0" });
-  const tabs = tabList(state, panel, mapsReady);
+  const tabs = tabList(state, panel, () => mapsReady);
 
+  state.refreshMaps = () => {
+    mapsReady = fetchMaps(state);
+    return mapsReady;
+  };
   state.openGoalForm = async (preset = {}) => {
     await mapsReady;
     replace(goalSlot, goalForm({ player: state.player, maps: state.maps, preset, onClose: () => replace(goalSlot) }));
     goalSlot.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   state.renderHeader = () => replace(header, playerHeader(state));
-  state.reloadTab = () => showTab(state, panel, mapsReady);
+  state.reloadTab = () => showTab(state, panel, () => mapsReady);
 
   state.renderHeader();
   replace(main, header, goalSlot, tabs, panel);
-  await showTab(state, panel, mapsReady);
+  await showTab(state, panel, () => mapsReady);
+}
+
+function fetchMaps(state) {
+  return api.players
+    .maps(state.player.id, {}, state.signal)
+    .then((result) => {
+      state.maps = result.items.map((item) => item.map);
+    })
+    .catch(() => {});
 }
 
 function playerHeader(state) {
@@ -107,6 +120,7 @@ function playerHeader(state) {
     syncStatus.replaceChildren();
     try {
       state.player = await busy(syncButton, () => api.players.sync(player.id), "Обновляем…");
+      await state.refreshMaps();
       toast("Данные обновлены");
       state.renderHeader();
       state.reloadTab();
@@ -122,6 +136,44 @@ function playerHeader(state) {
     }
   });
 
+  const meButton = h("button", {
+    class: ["btn", player.is_me ? "btn--secondary" : "btn--ghost"],
+    type: "button",
+    text: player.is_me ? "★ Это мой профиль" : "Это мой профиль",
+    on: {
+      click: async (event) => {
+        try {
+          state.player = await busy(
+            event.currentTarget,
+            () => api.players.update(player.id, { is_me: !player.is_me }),
+            "Сохраняем…",
+          );
+          toast(state.player.is_me ? "Профиль отмечен как «Мой профиль»" : "Отметка «Мой профиль» снята");
+          state.renderHeader();
+          if (state.tab === "study") state.reloadTab();
+        } catch (error) {
+          if (error.status === 401) return;
+          syncStatus.append(errorState(error));
+        }
+      },
+    },
+  });
+
+  const lifetime = player.extended_stats?.lifetime;
+  const formDots =
+    lifetime?.recent_results && lifetime.recent_results.length
+      ? h(
+          "span",
+          { class: "form-dots", "aria-label": "Последние 5 матчей" },
+          lifetime.recent_results.map((res) =>
+            h("span", {
+              class: ["form-dot", res === "1" ? "form-dot--win" : "form-dot--loss"],
+              text: res === "1" ? "W" : "L",
+            }),
+          ),
+        )
+      : null;
+
   return h(
     "section",
     { class: "player-head card", "aria-labelledby": "player-name" },
@@ -136,9 +188,12 @@ function playerHeader(state) {
         h(
           "p",
           { class: "player-head__meta" },
+          player.is_me ? badge("Мой профиль", "me") : null,
           player.elo !== null ? badge(`ELO ${player.elo}`, "accent") : badge("ELO: нет данных"),
           player.skill_level !== null ? badge(`Уровень ${player.skill_level}`) : null,
           player.country ? badge(player.country.toUpperCase()) : null,
+          lifetime?.current_win_streak > 1 ? badge(`Серия побед: ${lifetime.current_win_streak}`, "ok") : null,
+          formDots,
           player.faceit_url
             ? h("a", {
                 href: player.faceit_url,
@@ -152,6 +207,7 @@ function playerHeader(state) {
       h(
         "div",
         { class: "player-head__actions" },
+        meButton,
         syncButton,
         h("button", {
           class: "btn btn--primary",
@@ -170,7 +226,7 @@ function playerHeader(state) {
       ? null
       : notice(
           player.coverage_from
-            ? `Загружены последние матчи начиная с ${fmtDate(player.coverage_from)}; более ранняя история недоступна (FACEIT отдаёт до 100 последних матчей)`
+            ? `Загружены последние матчи начиная с ${fmtDate(player.coverage_from)}; более ранняя история находится за пределами загруженного окна`
             : "История загружена не полностью",
           "info",
         ),
@@ -247,7 +303,7 @@ function noteEditor(state) {
   return box;
 }
 
-function tabList(state, panel, mapsReady) {
+function tabList(state, panel, getMapsReady) {
   const buttons = TABS.map((tab) =>
     h("button", {
       class: "tab",
@@ -267,7 +323,7 @@ function tabList(state, panel, mapsReady) {
       b.tabIndex = i === index ? 0 : -1;
     });
     updateQuery({ tab: state.tab === "overview" ? null : state.tab });
-    showTab(state, panel, mapsReady);
+    showTab(state, panel, getMapsReady);
   };
   buttons.forEach((button, index) => {
     button.addEventListener("click", () => select(index));
@@ -284,12 +340,18 @@ function tabList(state, panel, mapsReady) {
   return h("div", { class: "tabs", role: "tablist", "aria-label": "Разделы игрока" }, buttons);
 }
 
-async function showTab(state, panel, mapsReady) {
+async function showTab(state, panel, getMapsReady) {
   panel.setAttribute("aria-labelledby", `tab-${state.tab}`);
   replace(panel, loading());
-  if (state.tab !== "insights") await mapsReady;
+  if (state.tab !== "insights") await getMapsReady();
   if (state.signal.aborted) return;
-  const views = { overview: overviewTab, compare: compareTab, maps: mapsTab, insights: insightsTab };
+  const views = {
+    overview: overviewTab,
+    compare: compareTab,
+    maps: mapsTab,
+    insights: insightsTab,
+    study: studyTab,
+  };
   replace(panel, views[state.tab](state));
 }
 
@@ -298,6 +360,86 @@ function mapOptions(state, selected) {
     h("option", { value: "", text: "Все карты" }),
     state.maps.map((m) => h("option", { value: m, text: m, selected: m === selected })),
   ];
+}
+
+// --- Стиль игры (расширенная статистика FACEIT CS2) ------------------------------
+
+function styleCard(player, mapName) {
+  const ext = player.extended_stats;
+  if (!ext) return null;
+  const block = mapName ? ext.maps?.[mapName] : ext.lifetime;
+  if (!block) return null;
+
+  const hasData = [
+    block.entry_success,
+    block.clutch_1v1_rate,
+    block.utility_damage_per_round,
+    block.enemies_flashed_per_round,
+    block.sniper_kill_rate,
+  ].some((v) => v !== null && v !== undefined);
+  if (!hasData) return null;
+
+  const title = mapName ? `Стиль игры на ${mapName} (вся статистика CS2)` : "Стиль игры (вся статистика CS2)";
+  const items = [
+    {
+      label: "Энтри-дуэли",
+      value: fmtPct(block.entry_success),
+      detail:
+        block.entry_count !== null && block.entry_count !== undefined
+          ? `${block.entry_wins} / ${block.entry_count} · частота ${fmtPct(block.entry_rate)}`
+          : `частота ${fmtPct(block.entry_rate)}`,
+    },
+    {
+      label: "Клатчи 1v1",
+      value: fmtPct(block.clutch_1v1_rate),
+      detail:
+        block.clutch_1v1_count !== null && block.clutch_1v1_count !== undefined
+          ? `${block.clutch_1v1_wins} из ${block.clutch_1v1_count}`
+          : "",
+    },
+    {
+      label: "Клатчи 1v2",
+      value: fmtPct(block.clutch_1v2_rate),
+      detail:
+        block.clutch_1v2_count !== null && block.clutch_1v2_count !== undefined
+          ? `${block.clutch_1v2_wins} из ${block.clutch_1v2_count}`
+          : "",
+    },
+    {
+      label: "Урон гранатами / раунд",
+      value: fmtNum(block.utility_damage_per_round, 2),
+      detail: `бросков/р ${fmtNum(block.utility_per_round, 2)} · успех ${fmtPct(block.utility_success)}`,
+    },
+    {
+      label: "Ослеплено / раунд",
+      value: fmtNum(block.enemies_flashed_per_round, 2),
+      detail: `флешек/р ${fmtNum(block.flashes_per_round, 2)} · успех ${fmtPct(block.flash_success)}`,
+    },
+    {
+      label: "Доля AWP",
+      value: fmtPct(block.sniper_kill_rate),
+      detail: block.matches ? `всего матчей CS2: ${block.matches}` : "",
+    },
+  ];
+
+  return h(
+    "section",
+    { class: "card stack" },
+    h("h2", { class: "card__title", text: title }),
+    h(
+      "div",
+      { class: "style-grid" },
+      items.map((item) =>
+        h(
+          "div",
+          { class: "style-item" },
+          h("p", { class: "metric__label", text: item.label }),
+          h("p", { class: "style-item__value", text: item.value }),
+          item.detail ? h("p", { class: "metric__detail", text: item.detail }) : null,
+        ),
+      ),
+    ),
+  );
 }
 
 // --- Обзор и история (S02, S03, S04, S06) ---------------------------------------
@@ -465,6 +607,9 @@ function renderStats(state, stats, reset) {
   }
   const wr = stats.win_rate;
   const kd = stats.kd;
+  const adr = stats.adr;
+  const hs = stats.hs_pct;
+  const kr = stats.kr_ratio;
   return h(
     "div",
     { class: "stack" },
@@ -492,6 +637,36 @@ function renderStats(state, stats, reset) {
         testId: "metric-kd",
       }),
       metricCard({
+        label: "ADR (урон/раунд)",
+        value: fmtAdr(adr.value),
+        detail:
+          adr.sample_size > 0
+            ? `${adr.numerator} урона / ${adr.denominator} раундов · по ${matchesDative(adr.sample_size)}`
+            : "нет данных об уроне",
+        note: adr.note,
+        testId: "metric-adr",
+      }),
+      metricCard({
+        label: "Хедшоты %",
+        value: fmtPct(hs.value),
+        detail:
+          hs.sample_size > 0
+            ? `${hs.numerator} HS / ${hs.denominator} убийств · по ${matchesDative(hs.sample_size)}`
+            : "нет данных о хедшотах",
+        note: hs.note,
+        testId: "metric-hs",
+      }),
+      metricCard({
+        label: "K/R (убийств/раунд)",
+        value: fmtKd(kr.value),
+        detail:
+          kr.sample_size > 0
+            ? `${kr.numerator} убийств / ${kr.denominator} раундов · по ${matchesDative(kr.sample_size)}`
+            : "нет данных о раундах",
+        note: kr.note,
+        testId: "metric-kr",
+      }),
+      metricCard({
         label: "Текущий ELO",
         value: state.player.elo !== null ? String(state.player.elo) : "нет данных",
         detail: "исторический график не входит в учебную версию",
@@ -506,6 +681,7 @@ function renderStats(state, stats, reset) {
     stats.partial_coverage
       ? notice("Выбранный период начинается раньше загруженной истории: показатели посчитаны не по всем матчам", "warn")
       : null,
+    styleCard(state.player, stats.filters.map),
     h(
       "details",
       { class: "hint" },
@@ -515,6 +691,8 @@ function renderStats(state, stats, reset) {
         {},
         h("li", { text: "Доля побед = победы / матчи с известным результатом × 100%." }),
         h("li", { text: "K/D = сумма убийств / сумма смертей по матчам, где известны оба значения." }),
+        h("li", { text: "ADR = сумма урона / сумма раундов; K/R = сумма убийств / сумма раундов." }),
+        h("li", { text: "Хедшоты % = сумма хедшотов / сумма убийств × 100%." }),
         h("li", { text: "Отсутствующее значение не считается нулём: матч просто не входит в выборку показателя." }),
         h("li", { text: "При нуле смертей K/D не определён — показаны исходные числа." }),
       ),
@@ -522,16 +700,28 @@ function renderStats(state, stats, reset) {
   );
 }
 
-// --- Сравнение 20/20 (S07) ------------------------------------------------------
+// --- Сравнение выборок (S07: 20/20 или 10/10) -----------------------------------
 
 function compareTab(state) {
   const { player, signal } = state;
   const mapSelect = h("select", { id: "compare-map", name: "map" }, mapOptions(state, state.filters.map));
+  const windowSelect = h(
+    "select",
+    { id: "compare-window", name: "window" },
+    h("option", { value: "", text: "Авто (20/20 все карты, 10/10 карта)" }),
+    h("option", { value: "10", text: "10 / 10 (нужно 20 матчей)" }),
+    h("option", { value: "20", text: "20 / 20 (нужно 40 матчей)" }),
+  );
   const box = h("div");
   const load = () =>
     loadInto(
       box,
-      () => api.players.compare(player.id, { map: mapSelect.value || null }, signal),
+      () =>
+        api.players.compare(
+          player.id,
+          { map: mapSelect.value || null, window: windowSelect.value || null },
+          signal,
+        ),
       (data) => renderCompare(state, data),
       {
         signal,
@@ -539,6 +729,7 @@ function compareTab(state) {
       },
     );
   mapSelect.addEventListener("change", load);
+  windowSelect.addEventListener("change", load);
   load();
   return h(
     "div",
@@ -550,6 +741,7 @@ function compareTab(state) {
         "div",
         { class: "filters__row" },
         field({ label: "Карта (применяется до разбиения на группы)", control: mapSelect }),
+        field({ label: "Размер групп", control: windowSelect }),
       ),
     ),
     box,
@@ -557,6 +749,10 @@ function compareTab(state) {
 }
 
 function groupCard(title, group) {
+  const kdDetail =
+    group.kd.value === null && group.kd.sample_size > 0
+      ? `${group.kd.numerator}/${group.kd.denominator} (${group.kd.note || "не определён"})`
+      : `${fmtKd(group.kd.value)} (по ${matchesDative(group.kd.sample_size)})`;
   return h(
     "div",
     { class: "card compare__group" },
@@ -573,18 +769,25 @@ function groupCard(title, group) {
         text: `${fmtPct(group.win_rate.value)} (${group.win_rate.numerator} из ${group.win_rate.denominator})`,
       }),
       h("dt", { text: "K/D" }),
-      h("dd", { text: `${fmtKd(group.kd.value)} (по ${matchesDative(group.kd.sample_size)})` }),
+      h("dd", { text: kdDetail }),
+      h("dt", { text: "ADR" }),
+      h("dd", { text: `${fmtAdr(group.adr.value)} (по ${matchesDative(group.adr.sample_size)})` }),
+      h("dt", { text: "Хедшоты %" }),
+      h("dd", { text: `${fmtPct(group.hs_pct.value)} (по ${matchesDative(group.hs_pct.sample_size)})` }),
+      h("dt", { text: "K/R" }),
+      h("dd", { text: `${fmtKd(group.kr_ratio.value)} (по ${matchesDative(group.kr_ratio.sample_size)})` }),
     ),
   );
 }
 
-function changeLine(label, change) {
+function changeLine(label, change, groupSize) {
+  if (!change) return null;
   if (!change.complete) {
     return h(
       "li",
       { class: "change change--none" },
       h("strong", { text: `${label}: ` }),
-      "данные есть не во всех 20 матчах каждой группы — значения показаны с фактическим покрытием, вывод о динамике не делается",
+      `данные есть не во всех ${groupSize} матчах каждой группы — значения показаны с фактическим покрытием, вывод о динамике не делается`,
     );
   }
   const described = describeChange(change.change, change.unit);
@@ -614,14 +817,15 @@ function renderCompare(state, data) {
       }),
     );
   }
+  const n = data.group_size;
   return h(
     "div",
     { class: "stack" },
     h(
       "div",
       { class: "compare" },
-      groupCard("Последние 20 матчей", data.recent),
-      groupCard("Предыдущие 20 матчей", data.previous),
+      groupCard(`Последние ${n} матчей`, data.recent),
+      groupCard(`Предыдущие ${n} матчей`, data.previous),
     ),
     h(
       "div",
@@ -630,12 +834,15 @@ function renderCompare(state, data) {
       h(
         "ul",
         { class: "changes", "data-testid": "compare-changes" },
-        changeLine("Доля побед", data.win_rate),
-        changeLine("K/D", data.kd),
+        changeLine("Доля побед", data.win_rate, n),
+        changeLine("K/D", data.kd, n),
+        changeLine("ADR", data.adr, n),
+        changeLine("Хедшоты %", data.hs_pct, n),
+        changeLine("K/R", data.kr_ratio, n),
       ),
       h("p", {
         class: "muted",
-        text: "Доля побед сравнивается в процентных пунктах, K/D — абсолютной разницей. Группы не пересекаются.",
+        text: "Доля побед и HS% сравниваются в процентных пунктах, K/D, K/R и ADR — абсолютной разницей. Группы не пересекаются.",
       }),
     ),
   );
@@ -664,6 +871,9 @@ function renderMaps(data) {
         `${fmtPct(item.win_rate.value)} (${item.win_rate.numerator} из ${item.win_rate.denominator})`,
       ),
       h("td", { "data-label": "K/D" }, `${fmtKd(item.kd.value)} (по ${item.kd.sample_size})`),
+      h("td", { "data-label": "ADR" }, fmtAdr(item.adr.value)),
+      h("td", { "data-label": "HS%" }, fmtPct(item.hs_pct.value)),
+      h("td", { "data-label": "K/R" }, fmtKd(item.kr_ratio.value)),
       h(
         "td",
         { "data-label": "Выборка" },
@@ -693,7 +903,9 @@ function renderMaps(data) {
           h(
             "tr",
             {},
-            ["Карта", "Матчей", "Доля побед", "K/D", "Выборка"].map((t) => h("th", { scope: "col", text: t })),
+            ["Карта", "Матчей", "Доля побед", "K/D", "ADR", "HS%", "K/R", "Выборка"].map((t) =>
+              h("th", { scope: "col", text: t }),
+            ),
           ),
         ),
         h("tbody", {}, rows),
@@ -805,6 +1017,154 @@ function insightCard(state, insight) {
     ),
     evidence,
   );
+}
+
+// --- Учиться у игрока / Сравнить со мной ----------------------------------------
+
+function studyTab(state) {
+  const { player, signal } = state;
+  const mapSelect = h("select", { id: "study-map", name: "map" }, mapOptions(state, state.filters.map));
+  const box = h("div");
+  const load = () =>
+    loadInto(
+      box,
+      () => api.players.study(player.id, { map: mapSelect.value || null }, signal),
+      (data) => renderStudy(state, data),
+      { signal, loadingText: "Собираем сравнение и лучшие матчи…" },
+    );
+  mapSelect.addEventListener("change", load);
+  load();
+  return h(
+    "div",
+    { class: "stack" },
+    h(
+      "div",
+      { class: "card filters" },
+      h(
+        "div",
+        { class: "filters__row" },
+        field({ label: "Контекст карты", control: mapSelect }),
+      ),
+    ),
+    box,
+  );
+}
+
+function renderStudy(state, data) {
+  const parts = [];
+
+  if (data.status === "no_my_profile" || data.status === "same_player") {
+    parts.push(
+      h(
+        "div",
+        { class: "card stack" },
+        notice(data.message, "info"),
+        h(
+          "div",
+          { class: "form__actions" },
+          h("a", { class: "btn btn--secondary", href: "#/players", text: "К списку игроков" }),
+        ),
+      ),
+    );
+  } else {
+    const meLabel = `${data.me.nickname}${data.me.elo !== null ? ` (ELO ${data.me.elo})` : ""}`;
+    const targetLabel = `${data.target.nickname}${data.target.elo !== null ? ` (ELO ${data.target.elo})` : ""}`;
+
+    if (data.gaps.length) {
+      parts.push(
+        h(
+          "section",
+          { class: "card stack", "data-testid": "study-gaps" },
+          h("h2", { class: "card__title", text: `На что обратить внимание в игре ${data.target.nickname}` }),
+          h(
+            "ul",
+            { class: "study-gaps", role: "list" },
+            data.gaps.map((g) => h("li", { class: "study-gap" }, badge(g.label, "accent"), h("span", { text: g.summary }))),
+          ),
+        ),
+      );
+    } else {
+      parts.push(
+        notice(
+          `По доступным метрикам ${data.target.nickname} не опережает ${data.me.nickname} с заметным отрывом — но ниже можно открыть его лучшие матчи.`,
+          "info",
+        ),
+      );
+    }
+
+    const rows = data.comparison.map((row) => {
+      const diffCls =
+        row.diff === null || row.diff === 0 ? "diff--flat" : row.diff > 0 ? "diff--target" : "diff--me";
+      return h(
+        "tr",
+        {},
+        h(
+          "th",
+          { scope: "row", "data-label": "Показатель" },
+          h("span", { text: row.label }),
+          row.hint ? h("span", { class: "study-hint", text: row.hint }) : null,
+        ),
+        h("td", { "data-label": meLabel }, fmtStudyValue(row.my_value, row.unit, row.key)),
+        h("td", { "data-label": targetLabel }, fmtStudyValue(row.target_value, row.unit, row.key)),
+        h(
+          "td",
+          { "data-label": "Разница (игрок − вы)" },
+          h("span", { class: ["diff", diffCls], text: fmtStudyDiff(row.diff, row.unit, row.key) }),
+        ),
+      );
+    });
+
+    parts.push(
+      h(
+        "section",
+        { class: "card stack", "data-testid": "study-table" },
+        h("h2", { class: "card__title", text: `Сравнение: ${meLabel} vs ${targetLabel}` }),
+        h(
+          "div",
+          { class: "table-wrap" },
+          h(
+            "table",
+            { class: "table table--study" },
+            h("caption", { class: "visually-hidden", text: "Сравнение с вашим профилем" }),
+            h(
+              "thead",
+              {},
+              h(
+                "tr",
+                {},
+                ["Показатель", `Вы: ${meLabel}`, targetLabel, "Разница"].map((t) =>
+                  h("th", { scope: "col", text: t }),
+                ),
+              ),
+            ),
+            h("tbody", {}, rows),
+          ),
+        ),
+      ),
+    );
+  }
+
+  if (data.top_matches.length) {
+    parts.push(
+      h(
+        "section",
+        { class: "stack", "data-testid": "study-top-matches" },
+        h("h2", {
+          class: "section-title",
+          text: `Лучшие матчи ${data.target.nickname} для разбора${data.map ? ` на ${data.map}` : ""}`,
+        }),
+        h("p", {
+          class: "muted",
+          text: "Отобраны победы с наивысшим ADR и импактом. Нажмите «Матч ↗», чтобы открыть комнату FACEIT и скачать демку.",
+        }),
+        matchesTable(data.top_matches, { caption: "Лучшие матчи для разбора" }),
+      ),
+    );
+  } else {
+    parts.push(emptyState("Нет матчей в выбранном контексте", "Выберите другую карту или обновите историю игрока."));
+  }
+
+  return h("div", { class: "stack" }, parts);
 }
 
 function formatValue(metric, value) {

@@ -1,10 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from app.schemas.common import MAP_PATTERN, ApiModel
-from app.schemas.stats import MetricValue
+from app.schemas.stats import MetricValue, faceit_room_url
 
 MetricName = Literal["win_rate", "kd"]
 ProgressStatus = Literal["collecting", "incomplete_data", "unrecoverable", "ready"]
@@ -39,6 +39,10 @@ class SnapshotMatchOut(ApiModel):
     won: bool | None
     kills: int | None
     deaths: int | None
+
+    @computed_field
+    def match_url(self) -> str | None:
+        return faceit_room_url(self.faceit_match_id)
 
 
 class GoalOut(ApiModel):

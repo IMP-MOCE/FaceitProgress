@@ -40,6 +40,7 @@ class Group:
     """Группа сравнения: матчи от новых к старым"""
 
     matches: Sequence[RuleMatch]
+    expected_size: int = GROUP_SIZE
 
     @property
     def period_from(self) -> datetime:
@@ -49,9 +50,9 @@ class Group:
     def period_to(self) -> datetime:
         return self.matches[0].finished_at
 
-    def complete(self, metric: metrics.Metric) -> bool:
+    def complete(self, metric: metrics.AnyMetric) -> bool:
         """Метрика известна во всех матчах группы"""
-        return len(self.matches) == GROUP_SIZE and all(
+        return len(self.matches) == self.expected_size and all(
             metrics.has_metric_data(m, metric) for m in self.matches
         )
 
@@ -62,8 +63,8 @@ class Split:
     previous: Group
 
 
-def split_groups(matches: Sequence[RuleMatch]) -> Split | None:
-    """Последние 20 и предыдущие 20 матчей без пересечения (S07, критерий 1)
+def split_groups(matches: Sequence[RuleMatch], group_size: int = GROUP_SIZE) -> Split | None:
+    """Последние N и предыдущие N матчей без пересечения (S07, критерий 1)
 
     Повтор одного матча в истории не должен попасть в обе группы (сбой 10.2 из ПР1),
     поэтому дубликаты по faceit_match_id отбрасываются до разбиения.
@@ -74,11 +75,11 @@ def split_groups(matches: Sequence[RuleMatch]) -> Split | None:
         if match.faceit_match_id not in seen:
             seen.add(match.faceit_match_id)
             unique.append(match)
-    if len(unique) < 2 * GROUP_SIZE:
+    if len(unique) < 2 * group_size:
         return None
     return Split(
-        recent=Group(unique[:GROUP_SIZE]),
-        previous=Group(unique[GROUP_SIZE : 2 * GROUP_SIZE]),
+        recent=Group(unique[:group_size], expected_size=group_size),
+        previous=Group(unique[group_size : 2 * group_size], expected_size=group_size),
     )
 
 

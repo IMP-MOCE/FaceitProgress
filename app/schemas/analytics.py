@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from app.schemas.common import ApiModel
-from app.schemas.stats import MetricValue
+from app.schemas.players import StyleStatsOut
+from app.schemas.stats import MetricValue, faceit_room_url
 
 
 class MatchBrief(ApiModel):
@@ -14,6 +15,20 @@ class MatchBrief(ApiModel):
     won: bool | None
     kills: int | None
     deaths: int | None
+    assists: int | None = None
+    adr: float | None = None
+    headshots_pct: float | None = None
+    kr_ratio: float | None = None
+    mvps: int | None = None
+    double_kills: int | None = None
+    triple_kills: int | None = None
+    quadro_kills: int | None = None
+    penta_kills: int | None = None
+    score: str | None = None
+
+    @computed_field
+    def match_url(self) -> str | None:
+        return faceit_room_url(self.faceit_match_id)
 
 
 class GroupOut(ApiModel):
@@ -22,14 +37,19 @@ class GroupOut(ApiModel):
     period_to: datetime
     win_rate: MetricValue
     kd: MetricValue
+    adr: MetricValue
+    hs_pct: MetricValue
+    kr_ratio: MetricValue
     match_ids: list[str]
 
 
 class MetricChange(ApiModel):
-    change: float | None = Field(description="win_rate - в процентных пунктах, kd - числом")
-    unit: Literal["pp", "ratio"]
+    change: float | None = Field(
+        description="win_rate и hs_pct - в п.п., kd и kr - числом, adr - уроном за раунд"
+    )
+    unit: Literal["pp", "ratio", "number"]
     complete: bool = Field(
-        description="Метрика известна во всех 20 матчах каждой группы; "
+        description="Метрика известна во всех матчах каждой группы; "
         "иначе значения показаны с фактическим покрытием, но вывод о динамике не делается"
     )
 
@@ -38,14 +58,18 @@ class CompareOut(ApiModel):
     player_id: int
     formula_version: str
     map: str | None
+    group_size: int = Field(description="Размер каждой сравниваемой группы (10 или 20)")
     status: Literal["ready", "insufficient_data"]
     message: str | None
-    required: int = Field(description="Нужно матчей для сравнения (2 × 20)")
+    required: int = Field(description="Нужно матчей для сравнения (2 × group_size)")
     available: int = Field(description="Подходящих матчей в загруженной истории")
-    recent: GroupOut | None = Field(description="Последние 20 матчей")
-    previous: GroupOut | None = Field(description="Предыдущие 20 матчей")
+    recent: GroupOut | None = Field(description="Последние N матчей")
+    previous: GroupOut | None = Field(description="Предыдущие N матчей")
     win_rate: MetricChange | None
     kd: MetricChange | None
+    adr: MetricChange | None = None
+    hs_pct: MetricChange | None = None
+    kr_ratio: MetricChange | None = None
 
 
 class MapStatsOut(ApiModel):
@@ -53,6 +77,9 @@ class MapStatsOut(ApiModel):
     matches: int
     win_rate: MetricValue
     kd: MetricValue
+    adr: MetricValue
+    hs_pct: MetricValue
+    kr_ratio: MetricValue
     enough_data: bool = Field(description="Матчей с известным результатом не меньше порога")
 
 
@@ -88,3 +115,46 @@ class InsightsOut(ApiModel):
     status: Literal["ready", "no_signals", "insufficient_data"]
     message: str | None
     items: list[InsightOut] = Field(max_length=3)
+
+
+class StudyPlayerBrief(ApiModel):
+    id: int
+    nickname: str
+    elo: int | None
+    skill_level: int | None
+    faceit_url: str | None
+    matches_count: int
+
+
+class StudyMetricRow(ApiModel):
+    key: str
+    label: str
+    category: Literal["recent", "style"]
+    unit: Literal["pct", "ratio", "number"]
+    my_value: float | None
+    target_value: float | None
+    diff: float | None = Field(description="target_value - my_value")
+    hint: str | None = None
+
+
+class StudyGap(ApiModel):
+    key: str
+    label: str
+    summary: str
+    my_value: float
+    target_value: float
+    diff: float
+    unit: Literal["pct", "ratio", "number"]
+
+
+class StudyOut(ApiModel):
+    status: Literal["ready", "no_my_profile", "same_player"]
+    message: str | None
+    map: str | None
+    me: StudyPlayerBrief | None
+    target: StudyPlayerBrief
+    my_style: StyleStatsOut | None
+    target_style: StyleStatsOut | None
+    comparison: list[StudyMetricRow]
+    gaps: list[StudyGap]
+    top_matches: list[MatchBrief]

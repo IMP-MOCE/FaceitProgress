@@ -4,6 +4,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -36,3 +37,16 @@ class Match(Base):
     won: Mapped[bool | None] = mapped_column(Boolean)
     kills: Mapped[int | None] = mapped_column(Integer)
     deaths: Mapped[int | None] = mapped_column(Integer)
+    assists: Mapped[int | None] = mapped_column(Integer)
+    headshots: Mapped[int | None] = mapped_column(Integer)
+    headshots_pct: Mapped[float | None] = mapped_column(Float)
+    damage: Mapped[int | None] = mapped_column(Integer)
+    rounds: Mapped[int | None] = mapped_column(Integer)
+    adr: Mapped[float | None] = mapped_column(Float)
+    kr_ratio: Mapped[float | None] = mapped_column(Float)
+    mvps: Mapped[int | None] = mapped_column(Integer)
+    double_kills: Mapped[int | None] = mapped_column(Integer)
+    triple_kills: Mapped[int | None] = mapped_column(Integer)
+    quadro_kills: Mapped[int | None] = mapped_column(Integer)
+    penta_kills: Mapped[int | None] = mapped_column(Integer)
+    score: Mapped[str | None] = mapped_column(String(32))

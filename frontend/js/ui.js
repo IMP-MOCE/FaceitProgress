@@ -1,7 +1,7 @@
 // Общие компоненты состояний: загрузка, ошибка, пусто, предупреждения, подтверждение
 
 import { h, replace } from "./dom.js";
-import { fmtDateTime, matchKd, resultLabel } from "./format.js";
+import { fmtAdr, fmtDateTime, fmtKd, fmtMultiKills, fmtPct, matchKd, matchKda, resultLabel } from "./format.js";
 
 export function announce(message) {
   const live = document.getElementById("live");
@@ -202,6 +202,14 @@ export function badge(text, kind = "neutral") {
 /** Таблица матчей; на узком экране превращается в карточки (S05, крит. 3) */
 export function matchesTable(matches, { highlight = [], caption } = {}) {
   const marked = new Set(highlight);
+  const hasExtended = matches.some(
+    (m) =>
+      m.adr !== null &&
+      m.adr !== undefined ||
+      (m.score !== null && m.score !== undefined) ||
+      (m.headshots_pct !== null && m.headshots_pct !== undefined),
+  );
+  const hasLinks = matches.some((m) => Boolean(m.match_url));
   const row = (m) =>
     h(
       "tr",
@@ -213,14 +221,51 @@ export function matchesTable(matches, { highlight = [], caption } = {}) {
         { "data-label": "Результат" },
         h("span", {
           class: ["result", m.won === true ? "result--win" : m.won === false ? "result--loss" : "result--unknown"],
-          text: resultLabel(m.won),
+          text: m.score ? `${resultLabel(m.won)} · ${m.score}` : resultLabel(m.won),
         }),
       ),
-      h("td", { "data-label": "Убийства" }, m.kills ?? "—"),
-      h("td", { "data-label": "Смерти" }, m.deaths ?? "—"),
-      h("td", { "data-label": "K/D" }, matchKd(m)),
+      hasExtended
+        ? [
+            h("td", { "data-label": "K/D/A" }, matchKda(m)),
+            h("td", { "data-label": "K/D" }, matchKd(m)),
+            h("td", { "data-label": "ADR" }, m.adr !== null && m.adr !== undefined ? fmtAdr(m.adr) : "—"),
+            h(
+              "td",
+              { "data-label": "HS%" },
+              m.headshots_pct !== null && m.headshots_pct !== undefined ? fmtPct(m.headshots_pct) : "—",
+            ),
+            h(
+              "td",
+              { "data-label": "K/R" },
+              m.kr_ratio !== null && m.kr_ratio !== undefined ? fmtKd(m.kr_ratio) : "—",
+            ),
+            h("td", { "data-label": "Мульти" }, fmtMultiKills(m)),
+          ]
+        : [
+            h("td", { "data-label": "Убийства" }, m.kills ?? "—"),
+            h("td", { "data-label": "Смерти" }, m.deaths ?? "—"),
+            h("td", { "data-label": "K/D" }, matchKd(m)),
+          ],
       marked.size ? h("td", { "data-label": "Разбор" }, marked.has(m.faceit_match_id) ? "начать с него" : "") : null,
+      hasLinks
+        ? h(
+            "td",
+            { "data-label": "FACEIT" },
+            m.match_url
+              ? h("a", {
+                  class: "match-link",
+                  href: m.match_url,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  text: "Матч ↗",
+                })
+              : "—",
+          )
+        : null,
     );
+  const cols = hasExtended
+    ? ["Дата", "Карта", "Результат", "K/D/A", "K/D", "ADR", "HS%", "K/R", "Мульти"]
+    : ["Дата", "Карта", "Результат", "Убийства", "Смерти", "K/D"];
   return h(
     "div",
     { class: "table-wrap" },
@@ -234,8 +279,9 @@ export function matchesTable(matches, { highlight = [], caption } = {}) {
         h(
           "tr",
           {},
-          ["Дата", "Карта", "Результат", "Убийства", "Смерти", "K/D"].map((t) => h("th", { scope: "col", text: t })),
+          cols.map((t) => h("th", { scope: "col", text: t })),
           marked.size ? h("th", { scope: "col", text: "Разбор" }) : null,
+          hasLinks ? h("th", { scope: "col", text: "FACEIT" }) : null,
         ),
       ),
       h("tbody", {}, matches.map(row)),

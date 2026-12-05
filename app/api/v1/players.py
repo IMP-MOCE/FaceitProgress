@@ -7,7 +7,7 @@ from app.api.deps import CurrentUser, DbSession, Faceit, OwnedPlayer
 from app.core.errors import InvalidInput
 from app.repositories import matches as matches_repo
 from app.repositories import players as players_repo
-from app.schemas.analytics import CompareOut, InsightsOut, MapsOut
+from app.schemas.analytics import CompareOut, InsightsOut, MapsOut, StudyOut
 from app.schemas.common import MAP_PATTERN, problem_responses
 from app.schemas.players import PlayerCreate, PlayerOut, PlayerPage, PlayerUpdate
 from app.schemas.stats import MatchOut, MatchPage, StatsOut
@@ -20,6 +20,10 @@ router = APIRouter(prefix="/players", tags=["players"])
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 MapFilter = Annotated[str | None, Query(alias="map", pattern=MAP_PATTERN)]
+CompareWindow = Annotated[
+    int | None,
+    Query(description="Размер каждой группы сравнения (10 или 20); для карты по умолчанию 10"),
+]
 DateFrom = Annotated[datetime | None, Query(description="Включительно, ISO 8601 с поясом")]
 DateTo = Annotated[datetime | None, Query(description="Включительно, ISO 8601 с поясом")]
 
@@ -62,11 +66,15 @@ def get_player(player: OwnedPlayer) -> PlayerOut:
 
 
 @router.patch(
-    "/{player_id}", summary="Изменить заметку", responses=problem_responses(401, 404, 422)
+    "/{player_id}",
+    summary="Изменить заметку или отметить профиль как «мой»",
+    responses=problem_responses(401, 404, 422),
 )
 def update_player(body: PlayerUpdate, player: OwnedPlayer, db: DbSession) -> PlayerOut:
     if "note" in body.model_fields_set:
         players_service.update_note(db, player, body.note)
+    if "is_me" in body.model_fields_set and body.is_me is not None:
+        players_service.set_me(db, player, body.is_me)
     return PlayerOut.model_validate(player)
 
 
@@ -142,15 +150,23 @@ def player_stats(
 
 @router.get(
     "/{player_id}/compare",
-    summary="Сравнить последние 20 матчей с предыдущими 20",
+    summary="Сравнить последние N матчей с предыдущими N",
     description=(
         "Группы не пересекаются; фильтр карты применяется до разбиения. "
-        "Если подходящих матчей меньше 40, status=insufficient_data и указано, сколько есть."
+        "Для всех карт по умолчанию 20/20 (40 матчей), для конкретной карты — 10/10 (20 матчей). "
+        "Окно можно явно задать параметром window=10 или window=20."
     ),
     responses=problem_responses(401, 404, 422),
 )
-def compare_samples(player: OwnedPlayer, db: DbSession, map_name: MapFilter = None) -> CompareOut:
-    return analytics_service.compare(db, player, map_name)
+def compare_samples(
+    player: OwnedPlayer,
+    db: DbSession,
+    map_name: MapFilter = None,
+    window: CompareWindow = None,
+) -> CompareOut:
+    if window is not None and window not in (10, 20):
+        raise InvalidInput("window может принимать только значения 10 или 20")
+    return analytics_service.compare(db, player, map_name, window)
 
 
 @router.get(
@@ -176,3 +192,18 @@ def map_stats(
 )
 def player_insights(player: OwnedPlayer, db: DbSession) -> InsightsOut:
     return analytics_service.insights(db, player)
+
+
+@router.get(
+    "/{player_id}/study",
+    summary="Учиться у игрока: сравнение с «моим профилем» и лучшие матчи",
+    description=(
+        "Сравнивает показатели и стиль игры (энтри, клатчи, гранаты, флешки) "
+        "с профилем пользователя (is_me=true) и возвращает лучшие матчи для разбора."
+    ),
+    responses=problem_responses(401, 404, 422),
+)
+def study_player(
+    player: OwnedPlayer, user: CurrentUser, db: DbSession, map_name: MapFilter = None
+) -> StudyOut:
+    return analytics_service.study(db, user, player, map_name)

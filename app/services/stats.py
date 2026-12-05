@@ -9,14 +9,17 @@ from app.schemas.stats import MetricValue, StatsFilters, StatsOut
 from app.services import metrics
 
 
-def metric_value(metric: metrics.Metric, ratio: metrics.Ratio) -> MetricValue:
+def metric_value(metric: metrics.AnyMetric, ratio: metrics.Ratio) -> MetricValue:
     note = None
     if ratio.sample_size == 0:
         note = "Нет матчей с данными для этой метрики"
     elif ratio.value is None and metric == "kd":
         note = "Смертей 0 - K/D не определён, показаны исходные числа"
+    elif ratio.value is None and metric == "hs_pct":
+        note = "Убийств 0 - доля хедшотов не определена"
+    digits = 1 if metric == "adr" else 2
     return MetricValue(
-        value=metrics.rounded(ratio.value),
+        value=metrics.rounded(ratio.value, digits),
         numerator=ratio.numerator,
         denominator=ratio.denominator,
         sample_size=ratio.sample_size,
@@ -73,6 +76,9 @@ def overview(
         period_to=recent[0].finished_at if recent else None,
         win_rate=metric_value("win_rate", metrics.win_rate(recent)),
         kd=metric_value("kd", metrics.kill_death(recent)),
+        adr=metric_value("adr", metrics.adr(recent)),
+        hs_pct=metric_value("hs_pct", metrics.hs_pct(recent)),
+        kr_ratio=metric_value("kr_ratio", metrics.kr_ratio(recent)),
         synced_at=player.synced_at,
         coverage=coverage(player),
         partial_coverage=is_partial(player, date_from, date_to),

@@ -478,7 +478,7 @@
         "tags": [
           "players"
         ],
-        "summary": "Изменить заметку",
+        "summary": "Изменить заметку или отметить профиль как «мой»",
         "operationId": "update_player_api_v1_players__player_id__patch",
         "security": [
           {
@@ -976,8 +976,8 @@
         "tags": [
           "players"
         ],
-        "summary": "Сравнить последние 20 матчей с предыдущими 20",
-        "description": "Группы не пересекаются; фильтр карты применяется до разбиения. Если подходящих матчей меньше 40, status=insufficient_data и указано, сколько есть.",
+        "summary": "Сравнить последние N матчей с предыдущими N",
+        "description": "Группы не пересекаются; фильтр карты применяется до разбиения. Для всех карт по умолчанию 20/20 (40 матчей), для конкретной карты — 10/10 (20 матчей). Окно можно явно задать параметром window=10 или window=20.",
         "operationId": "compare_samples_api_v1_players__player_id__compare_get",
         "security": [
           {
@@ -1011,6 +1011,24 @@
               ],
               "title": "Map"
             }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Размер каждой группы сравнения (10 или 20); для карты по умолчанию 10",
+              "title": "Window"
+            },
+            "description": "Размер каждой группы сравнения (10 или 20); для карты по умолчанию 10"
           }
         ],
         "responses": {
@@ -1233,6 +1251,95 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/players/{player_id}/study": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Учиться у игрока: сравнение с «моим профилем» и лучшие матчи",
+        "description": "Сравнивает показатели и стиль игры (энтри, клатчи, гранаты, флешки) с профилем пользователя (is_me=true) и возвращает лучшие матчи для разбора.",
+        "operationId": "study_player_api_v1_players__player_id__study_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "player_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Player Id"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{2,32}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Map"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нет токена, токен истёк или подделан",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или принадлежит другому пользователю",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации или недостаточно данных",
+            "content": {
+              "application/problem+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -1728,6 +1835,11 @@
             ],
             "title": "Map"
           },
+          "group_size": {
+            "type": "integer",
+            "title": "Group Size",
+            "description": "Размер каждой сравниваемой группы (10 или 20)"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1750,7 +1862,7 @@
           "required": {
             "type": "integer",
             "title": "Required",
-            "description": "Нужно матчей для сравнения (2 × 20)"
+            "description": "Нужно матчей для сравнения (2 × group_size)"
           },
           "available": {
             "type": "integer",
@@ -1766,7 +1878,7 @@
                 "type": "null"
               }
             ],
-            "description": "Последние 20 матчей"
+            "description": "Последние N матчей"
           },
           "previous": {
             "anyOf": [
@@ -1777,7 +1889,7 @@
                 "type": "null"
               }
             ],
-            "description": "Предыдущие 20 матчей"
+            "description": "Предыдущие N матчей"
           },
           "win_rate": {
             "anyOf": [
@@ -1798,6 +1910,36 @@
                 "type": "null"
               }
             ]
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hs_pct": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kr_ratio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1805,6 +1947,7 @@
           "player_id",
           "formula_version",
           "map",
+          "group_size",
           "status",
           "message",
           "required",
@@ -1843,6 +1986,25 @@
           "coverage_from"
         ],
         "title": "CoverageOut"
+      },
+      "ExtendedStatsOut": {
+        "properties": {
+          "lifetime": {
+            "$ref": "#/components/schemas/StyleStatsOut"
+          },
+          "maps": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StyleStatsOut"
+            },
+            "type": "object",
+            "title": "Maps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lifetime"
+        ],
+        "title": "ExtendedStatsOut"
       },
       "GoalCreate": {
         "properties": {
@@ -2248,6 +2410,15 @@
           "kd": {
             "$ref": "#/components/schemas/MetricValue"
           },
+          "adr": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "hs_pct": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "kr_ratio": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
           "match_ids": {
             "items": {
               "type": "string"
@@ -2263,6 +2434,9 @@
           "period_to",
           "win_rate",
           "kd",
+          "adr",
+          "hs_pct",
+          "kr_ratio",
           "match_ids"
         ],
         "title": "GroupOut"
@@ -2504,6 +2678,15 @@
           "kd": {
             "$ref": "#/components/schemas/MetricValue"
           },
+          "adr": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "hs_pct": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
+          "kr_ratio": {
+            "$ref": "#/components/schemas/MetricValue"
+          },
           "enough_data": {
             "type": "boolean",
             "title": "Enough Data",
@@ -2516,6 +2699,9 @@
           "matches",
           "win_rate",
           "kd",
+          "adr",
+          "hs_pct",
+          "kr_ratio",
           "enough_data"
         ],
         "title": "MapStatsOut"
@@ -2611,6 +2797,128 @@
               }
             ],
             "title": "Deaths"
+          },
+          "assists": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assists"
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adr"
+          },
+          "headshots_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headshots Pct"
+          },
+          "kr_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kr Ratio"
+          },
+          "mvps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mvps"
+          },
+          "double_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Double Kills"
+          },
+          "triple_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triple Kills"
+          },
+          "quadro_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quadro Kills"
+          },
+          "penta_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penta Kills"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "match_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Url",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -2620,7 +2928,8 @@
           "map",
           "won",
           "kills",
-          "deaths"
+          "deaths",
+          "match_url"
         ],
         "title": "MatchBrief"
       },
@@ -2683,6 +2992,161 @@
               }
             ],
             "title": "Deaths"
+          },
+          "assists": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assists"
+          },
+          "headshots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headshots"
+          },
+          "headshots_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headshots Pct"
+          },
+          "damage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Damage"
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds"
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adr"
+          },
+          "kr_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kr Ratio"
+          },
+          "mvps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mvps"
+          },
+          "double_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Double Kills"
+          },
+          "triple_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triple Kills"
+          },
+          "quadro_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quadro Kills"
+          },
+          "penta_kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penta Kills"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "match_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Url",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -2693,7 +3157,8 @@
           "map",
           "won",
           "kills",
-          "deaths"
+          "deaths",
+          "match_url"
         ],
         "title": "MatchOut"
       },
@@ -2750,20 +3215,21 @@
               }
             ],
             "title": "Change",
-            "description": "win_rate - в процентных пунктах, kd - числом"
+            "description": "win_rate и hs_pct - в п.п., kd и kr - числом, adr - уроном за раунд"
           },
           "unit": {
             "type": "string",
             "enum": [
               "pp",
-              "ratio"
+              "ratio",
+              "number"
             ],
             "title": "Unit"
           },
           "complete": {
             "type": "boolean",
             "title": "Complete",
-            "description": "Метрика известна во всех 20 матчах каждой группы; иначе значения показаны с фактическим покрытием, но вывод о динамике не делается"
+            "description": "Метрика известна во всех матчах каждой группы; иначе значения показаны с фактическим покрытием, но вывод о динамике не делается"
           }
         },
         "type": "object",
@@ -2924,6 +3390,21 @@
             ],
             "title": "Note"
           },
+          "is_me": {
+            "type": "boolean",
+            "title": "Is Me",
+            "default": false
+          },
+          "extended_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtendedStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "synced_at": {
             "anyOf": [
               {
@@ -3020,6 +3501,18 @@
               }
             ],
             "title": "Note"
+          },
+          "is_me": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Me",
+            "description": "Отметить как «Мой профиль» для сравнения с другими игроками"
           }
         },
         "type": "object",
@@ -3152,6 +3645,18 @@
               }
             ],
             "title": "Deaths"
+          },
+          "match_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Url",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -3161,7 +3666,8 @@
           "map",
           "won",
           "kills",
-          "deaths"
+          "deaths",
+          "match_url"
         ],
         "title": "SnapshotMatchOut"
       },
@@ -3266,6 +3772,18 @@
             "$ref": "#/components/schemas/MetricValue",
             "description": "K/D: сумма убийств / сумма смертей"
           },
+          "adr": {
+            "$ref": "#/components/schemas/MetricValue",
+            "description": "ADR: сумма урона / сумма раундов"
+          },
+          "hs_pct": {
+            "$ref": "#/components/schemas/MetricValue",
+            "description": "HS%: сумма хедшотов / сумма убийств × 100%"
+          },
+          "kr_ratio": {
+            "$ref": "#/components/schemas/MetricValue",
+            "description": "K/R: сумма убийств / сумма раундов"
+          },
           "synced_at": {
             "anyOf": [
               {
@@ -3308,12 +3826,617 @@
           "period_to",
           "win_rate",
           "kd",
+          "adr",
+          "hs_pct",
+          "kr_ratio",
           "synced_at",
           "coverage",
           "partial_coverage",
           "message"
         ],
         "title": "StatsOut"
+      },
+      "StudyGap": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "my_value": {
+            "type": "number",
+            "title": "My Value"
+          },
+          "target_value": {
+            "type": "number",
+            "title": "Target Value"
+          },
+          "diff": {
+            "type": "number",
+            "title": "Diff"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "pct",
+              "ratio",
+              "number"
+            ],
+            "title": "Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "summary",
+          "my_value",
+          "target_value",
+          "diff",
+          "unit"
+        ],
+        "title": "StudyGap"
+      },
+      "StudyMetricRow": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "recent",
+              "style"
+            ],
+            "title": "Category"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "pct",
+              "ratio",
+              "number"
+            ],
+            "title": "Unit"
+          },
+          "my_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Value"
+          },
+          "target_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Value"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff",
+            "description": "target_value - my_value"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "category",
+          "unit",
+          "my_value",
+          "target_value",
+          "diff"
+        ],
+        "title": "StudyMetricRow"
+      },
+      "StudyOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "no_my_profile",
+              "same_player"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "me": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyPlayerBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/StudyPlayerBrief"
+          },
+          "my_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comparison": {
+            "items": {
+              "$ref": "#/components/schemas/StudyMetricRow"
+            },
+            "type": "array",
+            "title": "Comparison"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/StudyGap"
+            },
+            "type": "array",
+            "title": "Gaps"
+          },
+          "top_matches": {
+            "items": {
+              "$ref": "#/components/schemas/MatchBrief"
+            },
+            "type": "array",
+            "title": "Top Matches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message",
+          "map",
+          "me",
+          "target",
+          "my_style",
+          "target_style",
+          "comparison",
+          "gaps",
+          "top_matches"
+        ],
+        "title": "StudyOut"
+      },
+      "StudyPlayerBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nickname": {
+            "type": "string",
+            "title": "Nickname"
+          },
+          "elo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elo"
+          },
+          "skill_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Level"
+          },
+          "faceit_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faceit Url"
+          },
+          "matches_count": {
+            "type": "integer",
+            "title": "Matches Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nickname",
+          "elo",
+          "skill_level",
+          "faceit_url",
+          "matches_count"
+        ],
+        "title": "StudyPlayerBrief"
+      },
+      "StyleStatsOut": {
+        "properties": {
+          "matches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
+          "wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wins"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "kd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kd"
+          },
+          "kr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kr"
+          },
+          "adr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adr"
+          },
+          "hs_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hs Pct"
+          },
+          "entry_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Rate"
+          },
+          "entry_success": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Success"
+          },
+          "entry_wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Wins"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "clutch_1v1_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V1 Rate"
+          },
+          "clutch_1v1_wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V1 Wins"
+          },
+          "clutch_1v1_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V1 Count"
+          },
+          "clutch_1v2_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V2 Rate"
+          },
+          "clutch_1v2_wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V2 Wins"
+          },
+          "clutch_1v2_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clutch 1V2 Count"
+          },
+          "flashes_per_round": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flashes Per Round"
+          },
+          "flash_success": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flash Success"
+          },
+          "enemies_flashed_per_round": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enemies Flashed Per Round"
+          },
+          "utility_per_round": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utility Per Round"
+          },
+          "utility_damage_per_round": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utility Damage Per Round"
+          },
+          "utility_success": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utility Success"
+          },
+          "sniper_kill_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sniper Kill Rate"
+          },
+          "current_win_streak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Win Streak"
+          },
+          "longest_win_streak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest Win Streak"
+          },
+          "recent_results": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Results"
+          }
+        },
+        "type": "object",
+        "title": "StyleStatsOut",
+        "description": "Расширенная статистика стиля игры из FACEIT /players/{id}/stats/cs2."
       },
       "TokenResponse": {
         "properties": {

@@ -22,13 +22,46 @@ def upsert_many(db: Session, player_id: int, matches: Sequence[FaceitMatch]) -> 
             "won": m.won,
             "kills": m.kills,
             "deaths": m.deaths,
+            "assists": m.assists,
+            "headshots": m.headshots,
+            "headshots_pct": m.headshots_pct,
+            "damage": m.damage,
+            "rounds": m.rounds,
+            "adr": m.adr,
+            "kr_ratio": m.kr_ratio,
+            "mvps": m.mvps,
+            "double_kills": m.double_kills,
+            "triple_kills": m.triple_kills,
+            "quadro_kills": m.quadro_kills,
+            "penta_kills": m.penta_kills,
+            "score": m.score,
         }
         for m in {m.match_id: m for m in matches}.values()
     ]
     stmt = insert(Match).values(rows)
+    update_cols = (
+        "finished_at",
+        "map",
+        "won",
+        "kills",
+        "deaths",
+        "assists",
+        "headshots",
+        "headshots_pct",
+        "damage",
+        "rounds",
+        "adr",
+        "kr_ratio",
+        "mvps",
+        "double_kills",
+        "triple_kills",
+        "quadro_kills",
+        "penta_kills",
+        "score",
+    )
     stmt = stmt.on_conflict_do_update(
         constraint="uq_matches_player_match",
-        set_={col: stmt.excluded[col] for col in ("finished_at", "map", "won", "kills", "deaths")},
+        set_={col: stmt.excluded[col] for col in update_cols},
     )
     db.execute(stmt)
 

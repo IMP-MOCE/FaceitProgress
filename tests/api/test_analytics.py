@@ -198,9 +198,62 @@ def test_analytics_of_other_users_player_is_invisible(
     client: TestClient, user: dict[str, str], stranger: dict[str, str]
 ) -> None:
     player_id = add_player(client, user)
-    for resource in ("compare", "maps", "insights"):
+    for resource in ("compare", "maps", "insights", "study"):
         response = client.get(f"{PLAYERS}/{player_id}/{resource}", headers=stranger)
         assert response.status_code == 404, resource
+
+
+def test_compare_supports_10_window_and_defaults_10_for_map(
+    client: TestClient, user: dict[str, str]
+) -> None:
+    player_id = add_player(client, user)
+    by_map = client.get(
+        f"{PLAYERS}/{player_id}/compare", params={"map": "de_mirage"}, headers=user
+    ).json()
+    assert by_map["group_size"] == 10
+    assert by_map["required"] == 20
+    assert by_map["status"] == "ready"
+    assert by_map["recent"]["matches_count"] == 10
+
+    explicit = client.get(
+        f"{PLAYERS}/{player_id}/compare", params={"window": 10}, headers=user
+    ).json()
+    assert explicit["group_size"] == 10
+    assert explicit["status"] == "ready"
+    assert explicit["adr"] is not None
+
+
+def test_study_compares_my_profile_with_tracked_player(
+    client: TestClient, user: dict[str, str]
+) -> None:
+    me_id = add_player(client, user, "newbie_player")
+    target_id = add_player(client, user, "demo_player")
+
+    # Без отметки «мой профиль» возвращаются лучшие матчи и подсказка
+    before = client.get(f"{PLAYERS}/{target_id}/study", headers=user).json()
+    assert before["status"] == "no_my_profile"
+    assert len(before["top_matches"]) == 5
+
+    # Отмечаем «мой профиль»
+    marked = client.patch(f"{PLAYERS}/{me_id}", json={"is_me": True}, headers=user)
+    assert marked.status_code == 200 and marked.json()["is_me"] is True
+
+    # Сравнение с собой
+    same = client.get(f"{PLAYERS}/{me_id}/study", headers=user).json()
+    assert same["status"] == "same_player"
+
+    # Сравнение с сильным игроком
+    ready = client.get(f"{PLAYERS}/{target_id}/study", headers=user).json()
+    assert ready["status"] == "ready"
+    assert ready["me"]["id"] == me_id
+    assert ready["target"]["id"] == target_id
+    assert len(ready["comparison"]) >= 10
+    assert len(ready["top_matches"]) == 5
+
+    # Переключение «мой профиль» на другого игрока снимает флаг с предыдущего
+    switched = client.patch(f"{PLAYERS}/{target_id}", json={"is_me": True}, headers=user)
+    assert switched.status_code == 200 and switched.json()["is_me"] is True
+    assert client.get(f"{PLAYERS}/{me_id}", headers=user).json()["is_me"] is False
 
 
 def test_analytics_validation(client: TestClient, user: dict[str, str]) -> None:

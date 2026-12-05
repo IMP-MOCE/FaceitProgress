@@ -13,6 +13,9 @@ class M:
     won: bool | None = True
     kills: int | None = 10
     deaths: int | None = 10
+    headshots: int | None = 5
+    damage: int | None = 1600
+    rounds: int | None = 20
     finished_at: datetime = datetime(2026, 10, 1, tzinfo=UTC)
 
 
@@ -109,3 +112,21 @@ def test_compute_dispatches_by_metric() -> None:
 def test_rounded() -> None:
     assert metrics.rounded(1.23456) == 1.23
     assert metrics.rounded(None) is None
+
+
+def test_adr_hs_and_kr_skip_missing_fields() -> None:
+    matches = [
+        M(kills=20, headshots=10, damage=2000, rounds=20),
+        M(kills=10, headshots=None, damage=None, rounds=20),
+    ]
+    adr = metrics.adr(matches)
+    assert (adr.numerator, adr.denominator, adr.sample_size) == (2000, 20, 1)
+    assert adr.value == pytest.approx(100.0)
+
+    hs = metrics.hs_pct(matches)
+    assert (hs.numerator, hs.denominator, hs.sample_size) == (10, 20, 1)
+    assert hs.value == pytest.approx(50.0)
+
+    kr = metrics.kr_ratio(matches)
+    assert (kr.numerator, kr.denominator, kr.sample_size) == (30, 40, 2)
+    assert kr.value == pytest.approx(0.75)

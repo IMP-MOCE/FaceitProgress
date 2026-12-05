@@ -8,6 +8,7 @@ from app.clients.faceit import (
     FaceitPlayerNotFoundError,
     FaceitUnavailableError,
     HttpFaceitClient,
+    parse_extended_stats,
     parse_match,
 )
 from app.clients.fixtures import FixtureFaceitClient
@@ -137,3 +138,60 @@ def test_fixture_client_errors() -> None:
     with pytest.raises(FaceitPlayerNotFoundError):
         fixtures.get_match_history("demo-nobody_here")
     assert fixtures.get_player("demo-no_cs2_player").elo is None
+    assert fixtures.get_extended_stats("demo-no_cs2_player") is None
+
+
+@respx.mock
+def test_history_paginates_multiple_pages(client: HttpFaceitClient) -> None:
+    page1 = [
+        {"stats": {"Match Id": f"m{i}", "Match Finished At": 1760000000 - i}} for i in range(100)
+    ]
+    page2 = [
+        {"stats": {"Match Id": f"m{100 + i}", "Match Finished At": 1759990000 - i}}
+        for i in range(25)
+    ]
+    respx.get(f"{BASE}/players/p1/games/cs2/stats", params={"offset": "0", "limit": "100"}).respond(
+        json={"items": page1}
+    )
+    respx.get(
+        f"{BASE}/players/p1/games/cs2/stats", params={"offset": "100", "limit": "100"}
+    ).respond(json={"items": page2})
+    history = client.get_match_history("p1", limit=300)
+    assert len(history.matches) == 125
+    assert history.reached_end is True
+
+
+def test_parse_extended_stats_converts_rates_and_maps() -> None:
+    parsed = parse_extended_stats(
+        {
+            "lifetime": {
+                "Matches": "133",
+                "Win Rate %": "57",
+                "Average K/D Ratio": "1.32",
+                "ADR": "82.7",
+                "Entry Success Rate": "0.64",
+                "1v1 Win Rate": "0.37",
+                "Utility Damage per Round": "2.01",
+                "Recent Results": ["1", "0", "1"],
+            },
+            "segments": [
+                {
+                    "type": "Map",
+                    "mode": "5v5",
+                    "label": "Mirage",
+                    "stats": {
+                        "Matches": "50",
+                        "ADR": "78.85",
+                        "Entry Success Rate": "0.62",
+                        "Average K/R Ratio": "0.76",
+                    },
+                }
+            ],
+        }
+    )
+    assert parsed is not None
+    assert parsed["lifetime"]["entry_success"] == 64.0
+    assert parsed["lifetime"]["clutch_1v1_rate"] == 37.0
+    assert parsed["lifetime"]["adr"] == 82.7
+    assert parsed["maps"]["de_mirage"]["entry_success"] == 62.0
+    assert parsed["maps"]["de_mirage"]["kr"] == 0.76

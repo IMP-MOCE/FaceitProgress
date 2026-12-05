@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import urlparse
 
 from sqlalchemy.exc import IntegrityError
@@ -71,6 +72,14 @@ def _apply_history(db: Session, player: Player, history: MatchHistory) -> None:
     player.synced_at = datetime.now(UTC)
 
 
+def _fetch_extended_safely(client: FaceitClient, faceit_id: str) -> dict[str, Any] | None:
+    """Расширенная статистика /stats/cs2: сбой этого эндпоинта не блокирует загрузку матчей."""
+    try:
+        return client.get_extended_stats(faceit_id)
+    except (FaceitPlayerNotFoundError, FaceitUnavailableError):
+        return None
+
+
 def create(db: Session, client: FaceitClient, user: User, query: str, note: str | None) -> Player:
     nickname = parse_query(query)
     try:
@@ -83,7 +92,14 @@ def create(db: Session, client: FaceitClient, user: User, query: str, note: str 
     except FaceitUnavailableError as exc:
         raise _source_unavailable() from exc
 
-    player = Player(user_id=user.id, faceit_id=profile.faceit_id, note=note)
+    extended = _fetch_extended_safely(client, profile.faceit_id)
+
+    player = Player(
+        user_id=user.id,
+        faceit_id=profile.faceit_id,
+        note=note,
+        extended_stats=extended,
+    )
     _apply_profile(player, profile)
     db.add(player)
     db.flush()
@@ -105,6 +121,9 @@ def sync(db: Session, client: FaceitClient, player: Player) -> Player:
     except FaceitUnavailableError as exc:
         # Сохранённые данные остаются с прежней отметкой synced_at (NFR06)
         raise _source_unavailable() from exc
+    extended = _fetch_extended_safely(client, player.faceit_id)
+    if extended is not None:
+        player.extended_stats = extended
     _apply_profile(player, profile)
     _apply_history(db, player, history)
     db.commit()
@@ -113,6 +132,15 @@ def sync(db: Session, client: FaceitClient, player: Player) -> Player:
 
 def update_note(db: Session, player: Player, note: str | None) -> Player:
     player.note = note
+    db.commit()
+    return player
+
+
+def set_me(db: Session, player: Player, is_me: bool) -> Player:
+    if is_me:
+        players.clear_me(db, player.user_id, exclude_id=player.id)
+        db.flush()
+    player.is_me = is_me
     db.commit()
     return player
 
