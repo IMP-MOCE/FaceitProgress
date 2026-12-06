@@ -101,22 +101,29 @@ export function notice(text, kind = "info") {
 }
 
 /** Загружает данные в контейнер с состояниями загрузки и ошибки */
+const activeLoads = new WeakMap();
+
 export async function loadInto(container, loader, render, { signal, loadingText } = {}) {
+  const load = Symbol();
+  activeLoads.set(container, load);
   replace(container, loading(loadingText));
   container.setAttribute("aria-busy", "true");
   try {
     const data = await loader();
-    if (signal?.aborted) return;
+    if (signal?.aborted || activeLoads.get(container) !== load) return;
     replace(container, render(data));
   } catch (error) {
-    if (signal?.aborted || error?.name === "AbortError") return;
+    if (signal?.aborted || activeLoads.get(container) !== load || error?.name === "AbortError") return;
     if (error?.status === 401) return; // обработчик сессии уже перевёл на вход
     replace(
       container,
       errorState(error, { onRetry: () => loadInto(container, loader, render, { signal, loadingText }) }),
     );
   } finally {
-    container.removeAttribute("aria-busy");
+    if (activeLoads.get(container) === load) {
+      activeLoads.delete(container);
+      container.removeAttribute("aria-busy");
+    }
   }
 }
 
@@ -204,8 +211,7 @@ export function matchesTable(matches, { highlight = [], caption } = {}) {
   const marked = new Set(highlight);
   const hasExtended = matches.some(
     (m) =>
-      m.adr !== null &&
-      m.adr !== undefined ||
+      (m.adr !== null && m.adr !== undefined) ||
       (m.score !== null && m.score !== undefined) ||
       (m.headshots_pct !== null && m.headshots_pct !== undefined),
   );
@@ -234,11 +240,7 @@ export function matchesTable(matches, { highlight = [], caption } = {}) {
               { "data-label": "HS%" },
               m.headshots_pct !== null && m.headshots_pct !== undefined ? fmtPct(m.headshots_pct) : "—",
             ),
-            h(
-              "td",
-              { "data-label": "K/R" },
-              m.kr_ratio !== null && m.kr_ratio !== undefined ? fmtKd(m.kr_ratio) : "—",
-            ),
+            h("td", { "data-label": "K/R" }, m.kr_ratio !== null && m.kr_ratio !== undefined ? fmtKd(m.kr_ratio) : "—"),
             h("td", { "data-label": "Мульти" }, fmtMultiKills(m)),
           ]
         : [

@@ -331,12 +331,7 @@ export function createRadar(canvas, demo, { onTimeChange, onZoomChange, onLayerC
       ctx.fill();
 
       const [ex, ey] = toPx(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-      const radius =
-        g.type === "smoke"
-          ? worldRadiusToPx(144)
-          : g.type === "molotov"
-            ? worldRadiusToPx(115)
-            : 18 * k;
+      const radius = g.type === "smoke" ? worldRadiusToPx(144) : g.type === "molotov" ? worldRadiusToPx(115) : 18 * k;
       ctx.fillStyle = style.fill;
       ctx.strokeStyle = style.stroke;
       ctx.lineWidth = 2.2 * k;
@@ -838,9 +833,7 @@ export function createRadar(canvas, demo, { onTimeChange, onZoomChange, onLayerC
   function render(smoothFollow = false) {
     if (state.destroyed) return;
     const curPlayers =
-      state.mode === "replay" && state.round?.frames?.length
-        ? interpolatePlayers(state.round.frames, state.time)
-        : [];
+      state.mode === "replay" && state.round?.frames?.length ? interpolatePlayers(state.round.frames, state.time) : [];
 
     applyFollowCamera(curPlayers, smoothFollow);
 
@@ -929,8 +922,8 @@ export function createRadar(canvas, demo, { onTimeChange, onZoomChange, onLayerC
   function onPointerMove(event) {
     if (!state.dragging || event.pointerId !== state.dragPointerId) return;
     const rect = canvas.getBoundingClientRect();
-    const dx = ((event.clientX - state.dragStartX) / Math.max(1, rect.width)) / state.zoom;
-    const dy = ((event.clientY - state.dragStartY) / Math.max(1, rect.height)) / state.zoom;
+    const dx = (event.clientX - state.dragStartX) / Math.max(1, rect.width) / state.zoom;
+    const dy = (event.clientY - state.dragStartY) / Math.max(1, rect.height) / state.zoom;
     state.camU = state.dragCamU - dx;
     state.camV = state.dragCamV - dy;
     clampCamera();

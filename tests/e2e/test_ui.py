@@ -23,7 +23,9 @@ def fmt_pct(value: float) -> str:
 
 def api_get(ui: Any, path: str) -> dict[str, Any]:
     response = httpx.get(
-        f"{ui.base_url}/api/v1{path}", headers={"Authorization": f"Bearer {ui.token()}"}
+        f"{ui.base_url}/api/v1{path}",
+        headers={"Authorization": f"Bearer {ui.token()}"},
+        trust_env=False,
     )
     response.raise_for_status()
     body: dict[str, Any] = response.json()
@@ -70,9 +72,10 @@ def test_main_scenario(ui_factory: Any) -> None:
     ui.shot("04-filter-map")
 
     page.click("#tab-compare")
+    page.get_by_role("heading", name="Последние 10 матчей", exact=True).wait_for()
     page.select_option("#compare-map", "")
+    page.get_by_role("heading", name="Последние 20 матчей", exact=True).wait_for()
     page.wait_for_selector("[data-testid=compare-changes]")
-    assert "Последние 20 матчей" in page.inner_text("#player-tabpanel")
     ui.shot("05-compare")
 
     page.click("#tab-maps")
@@ -142,7 +145,9 @@ def test_goal_progress_ready(ui_factory: Any) -> None:
         f"{ui.base_url}/api/v1/goals",
         json={"player_id": player_id, "metric": "win_rate", "action": "Разбор поражений"},
         headers={"Authorization": f"Bearer {ui.token()}"},
+        trust_env=False,
     )
+    response.raise_for_status()
     goal = response.json()
     started = datetime.fromisoformat(goal["started_at"])
     session: Session = get_sessionmaker()()

@@ -26,20 +26,21 @@ function fmtSize(bytes) {
 
 export function demosView(main, { signal }) {
   const list = h("div");
+  const refreshList = () => loadInto(list, () => api.demos.list({ limit: 50 }, signal), renderDemoList, { signal });
   main.append(
     h("div", { class: "page-head" }, h("h1", { text: "Разбор демок CS2 (2D)" })),
     h("p", {
       class: "muted",
       text: "Загрузите демку с FACEIT (.dem, .dem.zst или .dem.gz) — парсер вытащит counter-strafing, трейды, смерти с гранатой, траектории гранат, heatmap и 2D-мини-реплей раундов без запуска CS2.",
     }),
-    uploadCard(),
+    uploadCard(refreshList),
     h("h2", { class: "section-title", text: "Разобранные демки" }),
     list,
   );
-  return loadInto(list, () => api.demos.list({ limit: 50 }, signal), renderDemoList, { signal });
+  return refreshList();
 }
 
-function uploadCard() {
+function uploadCard(refreshList) {
   const fileInput = h("input", {
     id: "demo-file",
     name: "file",
@@ -88,11 +89,21 @@ function uploadCard() {
       return;
     }
     try {
+      status.append(notice("Загрузка и разбор большой записи могут занять несколько минут."));
       const demo = await busy(submit, () => api.demos.upload(file), "Парсим демку…");
       toast(`Демка ${demo.map_name || ""} разобрана`);
       navigate(`/demos/${demo.id}`);
     } catch (error) {
-      status.append(errorState(error));
+      if (error?.code === "timeout" || error?.code === "network") {
+        replace(
+          status,
+          notice("Сервер ещё может обрабатывать запись. Проверьте список демок перед повторной загрузкой.", "warn"),
+          h("button", { class: "btn btn--secondary", type: "button", on: { click: refreshList } }, "Обновить список"),
+        );
+        await refreshList();
+        return;
+      }
+      replace(status, errorState(error));
     }
   });
 
@@ -405,9 +416,7 @@ export async function demoView(main, { args, params, signal }) {
   function renderEpisodes() {
     const sid = playerSelect.value;
     const kind = episodeFilter.value;
-    const filtered = demo.episodes.filter(
-      (e) => (!sid || e.player_steamid === sid) && (!kind || e.kind === kind),
-    );
+    const filtered = demo.episodes.filter((e) => (!sid || e.player_steamid === sid) && (!kind || e.kind === kind));
     if (!filtered.length) {
       replace(episodesBox, emptyState("Эпизодов не найдено", "Снимите фильтр по игроку или типу эпизода."));
       return;

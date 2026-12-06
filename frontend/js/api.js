@@ -4,6 +4,7 @@ const BASE = "/api/v1";
 const TOKEN_KEY = "fp.token";
 const EMAIL_KEY = "fp.email";
 export const REQUEST_TIMEOUT_MS = 30_000;
+const DEMO_UPLOAD_TIMEOUT_MS = 15 * 60_000;
 
 export class ApiError extends Error {
   constructor(status, problem = {}, retryAfter = null) {
@@ -75,7 +76,11 @@ function buildUrl(path, query) {
   return `${BASE}${path}${qs ? `?${qs}` : ""}`;
 }
 
-async function request(method, path, { body, formData, query, auth = true, signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+async function request(
+  method,
+  path,
+  { body, formData, query, auth = true, signal, timeoutMs = REQUEST_TIMEOUT_MS } = {},
+) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth && session.token) headers.Authorization = `Bearer ${session.token}`;
@@ -169,7 +174,7 @@ export const api = {
     upload: (file) => {
       const formData = new FormData();
       formData.append("file", file);
-      return request("POST", "/demos", { formData, timeoutMs: 180_000 });
+      return request("POST", "/demos", { formData, timeoutMs: DEMO_UPLOAD_TIMEOUT_MS });
     },
     createSample: () => request("POST", "/demos/sample"),
     get: (id, signal) => get(`/demos/${id}`, null, signal),

@@ -10,6 +10,8 @@ WORKDIR /srv
 COPY pyproject.toml ./
 COPY app ./app
 RUN pip install .
+# VirtualBox can expose a CPU without the instructions required by standard Polars.
+RUN pip install "polars[rtcompat]"
 
 COPY alembic.ini ./
 COPY alembic ./alembic
@@ -18,7 +20,8 @@ COPY frontend ./frontend
 ENV FRONTEND_DIR=/srv/frontend
 
 # Приложение не работает от root
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && chmod -R a+rX /srv
 USER appuser
 
 EXPOSE 8000

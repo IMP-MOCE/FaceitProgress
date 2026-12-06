@@ -726,11 +726,7 @@ function renderDemoProfileSection(state, ds) {
         : "—",
       "в среднем за матч",
     ],
-    [
-      "Энтри из демок",
-      fmtPct(ds.entry_success_pct),
-      `${ds.entry_kills} выиграно / ${ds.entry_deaths} проиграно`,
-    ],
+    ["Энтри из демок", fmtPct(ds.entry_success_pct), `${ds.entry_kills} выиграно / ${ds.entry_deaths} проиграно`],
   ];
 
   const ownDemosBlock = ds.own_demos.length
@@ -925,11 +921,7 @@ function compareTab(state) {
     loadInto(
       box,
       () =>
-        api.players.compare(
-          player.id,
-          { map: mapSelect.value || null, window: windowSelect.value || null },
-          signal,
-        ),
+        api.players.compare(player.id, { map: mapSelect.value || null, window: windowSelect.value || null }, signal),
       (data) => renderCompare(state, data),
       {
         signal,
@@ -1248,11 +1240,7 @@ function studyTab(state) {
     h(
       "div",
       { class: "card filters" },
-      h(
-        "div",
-        { class: "filters__row" },
-        field({ label: "Контекст карты", control: mapSelect }),
-      ),
+      h("div", { class: "filters__row" }, field({ label: "Контекст карты", control: mapSelect })),
     ),
     box,
   );
@@ -1287,7 +1275,9 @@ function renderStudy(state, data) {
           h(
             "ul",
             { class: "study-gaps", role: "list" },
-            data.gaps.map((g) => h("li", { class: "study-gap" }, badge(g.label, "accent"), h("span", { text: g.summary }))),
+            data.gaps.map((g) =>
+              h("li", { class: "study-gap" }, badge(g.label, "accent"), h("span", { text: g.summary })),
+            ),
           ),
         ),
       );
@@ -1301,8 +1291,7 @@ function renderStudy(state, data) {
     }
 
     const rows = data.comparison.map((row) => {
-      const diffCls =
-        row.diff === null || row.diff === 0 ? "diff--flat" : row.diff > 0 ? "diff--target" : "diff--me";
+      const diffCls = row.diff === null || row.diff === 0 ? "diff--flat" : row.diff > 0 ? "diff--target" : "diff--me";
       return h(
         "tr",
         {},
@@ -1340,9 +1329,7 @@ function renderStudy(state, data) {
               h(
                 "tr",
                 {},
-                ["Показатель", `Вы: ${meLabel}`, targetLabel, "Разница"].map((t) =>
-                  h("th", { scope: "col", text: t }),
-                ),
+                ["Показатель", `Вы: ${meLabel}`, targetLabel, "Разница"].map((t) => h("th", { scope: "col", text: t })),
               ),
             ),
             h("tbody", {}, rows),
@@ -1354,10 +1341,7 @@ function renderStudy(state, data) {
 
   if (data.target_positions && data.target_positions.length) {
     parts.push(
-      renderPositionsCards(
-        data.target_positions,
-        `Где играет ${data.target.nickname} (CT / T по разобранным демкам)`,
-      ),
+      renderPositionsCards(data.target_positions, `Где играет ${data.target.nickname} (CT / T по разобранным демкам)`),
     );
   }
 
